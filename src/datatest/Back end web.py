@@ -2,24 +2,23 @@
 """
 Backend Flask pour la supervision solaire ENSPD.
 
-Fonctions principales:
-- ingestion de mesures IoT depuis un ESP32
-- simulation realiste de production solaire si aucune donnee n'est disponible
-- consultation du dernier etat, de l'historique et des capteurs
-- export CSV
-- authentification simple utilisateur / administrateur
+Version SQLite autonome:
+- pas besoin de MySQL
+- creation automatique de la base locale
+- endpoints compatibles avec le front React existant
+- reception des mesures envoyees par l'ESP32
 """
 
 from datetime import datetime, timedelta
+from pathlib import Path
 import csv
 import io
 import math
 import random
+import sqlite3
 
 from flask import Flask, Response, jsonify, request, session
 from flask_cors import CORS
-import mysql.connector
-from mysql.connector import Error
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
@@ -35,19 +34,26 @@ CORS(
     ],
 )
 
-DB_CONFIG = {
-    "host": "localhost",
-    "user": "root",
-    "password": "",
-    "database": "monitoring_solaire",
-}
-
+DB_PATH = Path(__file__).with_name("monitoring_solaire.sqlite3")
 API_KEY = "ENSPD_SOLAR_2026"
 DEFAULT_INSTALLATION_ID = 1
 
 
+def dict_from_row(row):
+    return dict(row) if row else None
+
+
+def serialize_datetime(value):
+    if isinstance(value, datetime):
+        return value.isoformat(timespec="seconds")
+    return str(value)
+
+
 def get_db():
-    return mysql.connector.connect(**DB_CONFIG)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
 
 
 def clamp(value, minimum, maximum):
@@ -109,18 +115,211 @@ def require_admin():
 
 
 def journaliser(conn, type_, severite, source, message):
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO journal_activite (type, severite, source, message) "
-        "VALUES (%s, %s, %s, %s)",
-        (type_, severite, source, message),
+    conn.execute(
+        """
+        INSERT INTO journal_activite (date_evenement, type, severite, source, message)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (serialize_datetime(now_utc()), type_, severite, source, message),
     )
-    cur.close()
+
+
+def init_db():
+    conn = get_db()
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS utilisateurs (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              nom_utilisateur TEXT NOT NULL,
+              email TEXT NOT NULL UNIQUE,
+              mot_de_passe TEXT NOT NULL,
+              role TEXT NOT NULL DEFAULT 'user',
+              actif INTEGER NOT NULL DEFAULT 1,
+              date_creation TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS journal_activite (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              date_evenement TEXT NOT NULL,
+              type TEXT NOT NULL,
+              severite TEXT NOT NULL,
+              source TEXT NOT NULL,
+              message TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS installations (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              nom TEXT NOT NULL,
+              localisation TEXT NOT NULL,
+              puissance_nominale_wc REAL NOT NULL,
+              nombre_panneaux INTEGER NOT NULL,
+              puissance_par_panneau_wc REAL NOT NULL,
+              surface_totale_m2 REAL NOT NULL,
+              rendement_nominal_pct REAL NOT NULL,
+              capacite_batterie_wh REAL NOT NULL,
+              tension_batterie_nominale REAL NOT NULL,
+              statut TEXT NOT NULL,
+              date_creation TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS configuration_simulation (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              installation_id INTEGER NOT NULL UNIQUE,
+              mode_source TEXT NOT NULL DEFAULT 'simulation',
+              meteo TEXT NOT NULL DEFAULT 'partiellement_nuageux',
+              facteur_nuage REAL NOT NULL DEFAULT 0.82,
+              intervalle_secondes INTEGER NOT NULL DEFAULT 300,
+              charge_batterie_initiale_pct REAL NOT NULL DEFAULT 68.0,
+              charge_min_pct REAL NOT NULL DEFAULT 20.0,
+              charge_max_pct REAL NOT NULL DEFAULT 98.0,
+              auto_seed INTEGER NOT NULL DEFAULT 1,
+              derniere_generation TEXT NULL,
+              actif INTEGER NOT NULL DEFAULT 1,
+              FOREIGN KEY (installation_id) REFERENCES installations(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS capteurs (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              installation_id INTEGER NOT NULL,
+              nom TEXT NOT NULL,
+              type TEXT NOT NULL,
+              unite TEXT NOT NULL,
+              etat TEXT NOT NULL DEFAULT 'marche',
+              derniere_lecture TEXT NULL,
+              FOREIGN KEY (installation_id) REFERENCES installations(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS mesures (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              installation_id INTEGER NOT NULL,
+              source TEXT NOT NULL DEFAULT 'simulation',
+              tension REAL NOT NULL DEFAULT 0,
+              courant REAL NOT NULL DEFAULT 0,
+              puissance REAL NOT NULL DEFAULT 0,
+              energie_wh REAL NOT NULL DEFAULT 0,
+              temperature_ambiante REAL NOT NULL DEFAULT 0,
+              temperature_panneau REAL NOT NULL DEFAULT 0,
+              humidite REAL NOT NULL DEFAULT 0,
+              ensoleillement REAL NOT NULL DEFAULT 0,
+              tension_batterie REAL NOT NULL DEFAULT 0,
+              charge_batterie_pct REAL NOT NULL DEFAULT 0,
+              consommation_estimee_w REAL NOT NULL DEFAULT 0,
+              rendement REAL NOT NULL DEFAULT 0,
+              meteo TEXT NOT NULL DEFAULT 'partiellement_nuageux',
+              statut_systeme TEXT NOT NULL DEFAULT 'normal',
+              date_mesure TEXT NOT NULL,
+              FOREIGN KEY (installation_id) REFERENCES installations(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_mesures_date ON mesures(date_mesure);
+
+            CREATE TABLE IF NOT EXISTS alertes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              installation_id INTEGER NOT NULL,
+              capteur_id INTEGER NULL,
+              mesure_id INTEGER NULL,
+              type TEXT NOT NULL,
+              message TEXT NOT NULL,
+              niveau TEXT NOT NULL DEFAULT 'info',
+              acquittee INTEGER NOT NULL DEFAULT 0,
+              date_alerte TEXT NOT NULL,
+              FOREIGN KEY (installation_id) REFERENCES installations(id) ON DELETE CASCADE,
+              FOREIGN KEY (capteur_id) REFERENCES capteurs(id) ON DELETE SET NULL,
+              FOREIGN KEY (mesure_id) REFERENCES mesures(id) ON DELETE SET NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_alertes_date ON alertes(date_alerte);
+            """
+        )
+
+        installation = conn.execute(
+            "SELECT id FROM installations WHERE id = ?",
+            (DEFAULT_INSTALLATION_ID,),
+        ).fetchone()
+        if not installation:
+            conn.execute(
+                """
+                INSERT INTO installations (
+                    id, nom, localisation, puissance_nominale_wc, nombre_panneaux,
+                    puissance_par_panneau_wc, surface_totale_m2, rendement_nominal_pct,
+                    capacite_batterie_wh, tension_batterie_nominale, statut, date_creation
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    DEFAULT_INSTALLATION_ID,
+                    "ENSPD Panels Solar",
+                    "Campus ENSPD - Douala",
+                    2400,
+                    6,
+                    400,
+                    11.6,
+                    21.4,
+                    9600,
+                    48,
+                    "actif",
+                    serialize_datetime(now_utc()),
+                ),
+            )
+
+        config = conn.execute(
+            "SELECT id FROM configuration_simulation WHERE installation_id = ?",
+            (DEFAULT_INSTALLATION_ID,),
+        ).fetchone()
+        if not config:
+            conn.execute(
+                """
+                INSERT INTO configuration_simulation (
+                    installation_id, mode_source, meteo, facteur_nuage, intervalle_secondes,
+                    charge_batterie_initiale_pct, charge_min_pct, charge_max_pct, auto_seed, actif
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (DEFAULT_INSTALLATION_ID, "simulation", "partiellement_nuageux", 0.82, 300, 68, 20, 98, 1, 1),
+            )
+
+        if not conn.execute(
+            "SELECT id FROM capteurs WHERE installation_id = ? LIMIT 1",
+            (DEFAULT_INSTALLATION_ID,),
+        ).fetchone():
+            conn.executemany(
+                """
+                INSERT INTO capteurs (installation_id, nom, type, unite, etat)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (DEFAULT_INSTALLATION_ID, "Capteur de courant ACS712", "courant", "A", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur de tension DC", "tension", "V", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Sonde temperature panneau", "temperature", "C", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Sonde humidite DHT11", "humidite", "%", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur d'ensoleillement", "irradiance", "W/m2", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "BMS batterie", "batterie", "V / %", "marche"),
+                ],
+            )
+
+        if not conn.execute("SELECT id FROM utilisateurs LIMIT 1").fetchone():
+            password_hash = generate_password_hash("admin123")
+            conn.executemany(
+                """
+                INSERT INTO utilisateurs (
+                    nom_utilisateur, email, mot_de_passe, role, actif, date_creation
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("admin", "admin@enspd.cm", password_hash, "admin", 1, serialize_datetime(now_utc())),
+                    ("exploitant", "exploitant@enspd.cm", password_hash, "user", 1, serialize_datetime(now_utc())),
+                ],
+            )
+
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_installation_context(conn, installation_id=DEFAULT_INSTALLATION_ID):
-    cur = conn.cursor(dictionary=True)
-    cur.execute(
+    row = conn.execute(
         """
         SELECT
             i.id,
@@ -146,25 +345,20 @@ def get_installation_context(conn, installation_id=DEFAULT_INSTALLATION_ID):
         FROM installations i
         LEFT JOIN configuration_simulation cs
           ON cs.installation_id = i.id AND cs.actif = 1
-        WHERE i.id = %s
+        WHERE i.id = ?
         LIMIT 1
         """,
         (installation_id,),
-    )
-    row = cur.fetchone()
-    cur.close()
-    return row
+    ).fetchone()
+    return dict_from_row(row)
 
 
 def get_latest_measure(conn, installation_id=DEFAULT_INSTALLATION_ID):
-    cur = conn.cursor(dictionary=True)
-    cur.execute(
-        "SELECT * FROM mesures WHERE installation_id = %s ORDER BY date_mesure DESC LIMIT 1",
+    row = conn.execute(
+        "SELECT * FROM mesures WHERE installation_id = ? ORDER BY date_mesure DESC LIMIT 1",
         (installation_id,),
-    )
-    row = cur.fetchone()
-    cur.close()
-    return row
+    ).fetchone()
+    return dict_from_row(row)
 
 
 def format_alert_row(row):
@@ -172,7 +366,7 @@ def format_alert_row(row):
         "type": row["type"],
         "message": row["message"],
         "niveau": row["niveau"],
-        "date_alerte": str(row["date_alerte"]),
+        "date_alerte": row["date_alerte"],
     }
 
 
@@ -240,43 +434,38 @@ def create_alert_candidates(payload):
 
 
 def recent_alert_exists(conn, installation_id, alert_type, minutes=20):
-    cur = conn.cursor(dictionary=True)
-    cur.execute(
+    cutoff = serialize_datetime(now_utc() - timedelta(minutes=minutes))
+    row = conn.execute(
         """
         SELECT id
         FROM alertes
-        WHERE installation_id = %s
-          AND type = %s
-          AND date_alerte >= NOW() - INTERVAL %s MINUTE
+        WHERE installation_id = ?
+          AND type = ?
+          AND date_alerte >= ?
         LIMIT 1
         """,
-        (installation_id, alert_type, minutes),
-    )
-    exists = cur.fetchone() is not None
-    cur.close()
-    return exists
+        (installation_id, alert_type, cutoff),
+    ).fetchone()
+    return row is not None
 
 
 def update_sensor_timestamps(conn, installation_id, date_mesure):
-    cur = conn.cursor()
-    cur.execute(
+    conn.execute(
         """
         UPDATE capteurs
-        SET derniere_lecture = %s,
+        SET derniere_lecture = ?,
             etat = CASE
                 WHEN etat = 'defectueux' THEN 'defectueux'
                 ELSE 'marche'
             END
-        WHERE installation_id = %s
+        WHERE installation_id = ?
         """,
         (date_mesure, installation_id),
     )
-    cur.close()
 
 
 def insert_measure(conn, installation_id, payload, source="simulation", register_alerts=True):
-    cur = conn.cursor()
-    cur.execute(
+    cursor = conn.execute(
         """
         INSERT INTO mesures (
             installation_id,
@@ -297,7 +486,7 @@ def insert_measure(conn, installation_id, payload, source="simulation", register
             statut_systeme,
             date_mesure
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             installation_id,
@@ -319,8 +508,7 @@ def insert_measure(conn, installation_id, payload, source="simulation", register
             payload["date_mesure"],
         ),
     )
-    mesure_id = cur.lastrowid
-    cur.close()
+    mesure_id = cursor.lastrowid
 
     update_sensor_timestamps(conn, installation_id, payload["date_mesure"])
 
@@ -329,21 +517,27 @@ def insert_measure(conn, installation_id, payload, source="simulation", register
             if recent_alert_exists(conn, installation_id, alert["type"]):
                 continue
 
-            cur = conn.cursor()
-            cur.execute(
+            conn.execute(
                 """
                 INSERT INTO alertes (
                     installation_id,
                     mesure_id,
                     type,
                     message,
-                    niveau
+                    niveau,
+                    date_alerte
                 )
-                VALUES (%s, %s, %s, %s, %s)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (installation_id, mesure_id, alert["type"], alert["message"], alert["niveau"]),
+                (
+                    installation_id,
+                    mesure_id,
+                    alert["type"],
+                    alert["message"],
+                    alert["niveau"],
+                    serialize_datetime(now_utc()),
+                ),
             )
-            cur.close()
             journaliser(conn, "alerte", alert["niveau"], source, alert["message"])
 
     return mesure_id
@@ -400,7 +594,9 @@ def simulate_measurement(context, moment, previous_measure=None, weather_overrid
         safe_float(context["charge_min_pct"], 20.0),
         safe_float(context["charge_max_pct"], 98.0),
     )
-    tension_batterie = safe_float(context["tension_batterie_nominale"], 48.0) * (0.88 + 0.14 * (charge_batterie_pct / 100.0))
+    tension_batterie = safe_float(context["tension_batterie_nominale"], 48.0) * (
+        0.88 + 0.14 * (charge_batterie_pct / 100.0)
+    )
     tension_batterie = clamp(tension_batterie, 40.0, 57.6)
 
     performance_ratio = (0.80 + 0.16 * profile["irradiance"]) * temp_loss
@@ -421,7 +617,7 @@ def simulate_measurement(context, moment, previous_measure=None, weather_overrid
         "consommation_estimee_w": round(consommation_estimee, 2),
         "rendement": round(rendement, 2),
         "meteo": weather_override or context["meteo"],
-        "date_mesure": moment,
+        "date_mesure": serialize_datetime(moment),
         "puissance_nominale_wc": peak_power,
     }
     payload["statut_systeme"] = derive_status(payload)
@@ -429,13 +625,11 @@ def simulate_measurement(context, moment, previous_measure=None, weather_overrid
 
 
 def ensure_seed_data(conn, installation_id=DEFAULT_INSTALLATION_ID):
-    cur = conn.cursor(dictionary=True)
-    cur.execute(
-        "SELECT COUNT(*) AS total FROM mesures WHERE installation_id = %s",
+    row = conn.execute(
+        "SELECT COUNT(*) AS total FROM mesures WHERE installation_id = ?",
         (installation_id,),
-    )
-    total = cur.fetchone()["total"]
-    cur.close()
+    ).fetchone()
+    total = row["total"] if row else 0
     if total > 0:
         return
 
@@ -467,7 +661,7 @@ def generate_simulation_rows(
 ):
     context = get_installation_context(conn, installation_id)
     if not context:
-        raise ValueError("Installation introuvable. Importez d'abord database.sql.")
+        raise ValueError("Installation introuvable.")
 
     count = clamp(safe_int(count, 96), 1, 1440)
     interval_minutes = clamp(safe_int(interval_minutes, 15), 1, 180)
@@ -475,21 +669,19 @@ def generate_simulation_rows(
     start_time = end_time - timedelta(minutes=(count - 1) * interval_minutes)
 
     if overwrite:
-        cur = conn.cursor()
-        cur.execute(
+        conn.execute(
             """
-            DELETE a
-            FROM alertes a
-            INNER JOIN mesures m ON m.id = a.mesure_id
-            WHERE m.installation_id = %s AND m.source = 'simulation'
+            DELETE FROM alertes
+            WHERE mesure_id IN (
+                SELECT id FROM mesures WHERE installation_id = ? AND source = 'simulation'
+            )
             """,
             (installation_id,),
         )
-        cur.execute(
-            "DELETE FROM mesures WHERE installation_id = %s AND source = 'simulation'",
+        conn.execute(
+            "DELETE FROM mesures WHERE installation_id = ? AND source = 'simulation'",
             (installation_id,),
         )
-        cur.close()
 
     previous_measure = None if overwrite else get_latest_measure(conn, installation_id)
     generated = []
@@ -507,16 +699,14 @@ def generate_simulation_rows(
         previous_measure = payload
         generated.append(payload)
 
-    cur = conn.cursor()
-    cur.execute(
+    conn.execute(
         """
         UPDATE configuration_simulation
-        SET derniere_generation = %s
-        WHERE installation_id = %s
+        SET derniere_generation = ?
+        WHERE installation_id = ?
         """,
-        (end_time, installation_id),
+        (serialize_datetime(end_time), installation_id),
     )
-    cur.close()
 
     if register_log:
         journaliser(
@@ -532,7 +722,13 @@ def generate_simulation_rows(
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({"statut": "ok", "service": "monitoring-solaire-backend"})
+    return jsonify(
+        {
+            "statut": "ok",
+            "service": "monitoring-solaire-backend",
+            "database": str(DB_PATH),
+        }
+    )
 
 
 @app.route("/api/inserer_mesure", methods=["POST"])
@@ -543,15 +739,14 @@ def inserer_mesure():
     if data.get("api_key") != API_KEY:
         return json_error("Cle API invalide.", 401)
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
         context = get_installation_context(conn, DEFAULT_INSTALLATION_ID)
         if not context:
-            return json_error("Installation introuvable. Importez database.sql.", 500)
+            return json_error("Installation introuvable.", 500)
 
         previous_measure = get_latest_measure(conn, DEFAULT_INSTALLATION_ID)
-        date_mesure = parse_datetime(data.get("date_mesure")) or now_utc()
+        date_mesure = serialize_datetime(parse_datetime(data.get("date_mesure")) or now_utc())
         temperature_ambiante = safe_float(data.get("temperature_ambiante", data.get("temperature", 0.0)))
         temperature_panneau = safe_float(data.get("temperature_panneau", temperature_ambiante + 5.0))
         charge_batterie_pct = safe_float(
@@ -606,31 +801,34 @@ def inserer_mesure():
 
         custom_alert = str(data.get("alerte", "")).strip()
         if custom_alert:
-            cur = conn.cursor()
-            cur.execute(
+            conn.execute(
                 """
-                INSERT INTO alertes (installation_id, type, message, niveau)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO alertes (installation_id, type, message, niveau, date_alerte)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 (
                     DEFAULT_INSTALLATION_ID,
                     "alerte_esp32",
                     custom_alert,
                     "error" if "surchauffe" in custom_alert.lower() else "warning",
+                    serialize_datetime(now_utc()),
                 ),
             )
-            cur.close()
             journaliser(conn, "alerte", "warning", "ESP32", custom_alert)
 
         conn.commit()
-        return jsonify({"statut": "ok", "message": "Mesure IoT enregistree."})
-    except Error as exc:
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+        return jsonify(
+            {
+                "statut": "ok",
+                "message": "Mesure IoT enregistree.",
+                "date_mesure": date_mesure,
+            }
+        )
+    except sqlite3.Error as exc:
+        conn.rollback()
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        conn.close()
 
 
 @app.route("/api/simulation/apercu", methods=["GET"])
@@ -639,9 +837,8 @@ def simulation_apercu():
     if auth_error:
         return auth_error
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
         context = get_installation_context(conn, DEFAULT_INSTALLATION_ID)
         if not context:
             return json_error("Configuration de simulation introuvable.", 500)
@@ -653,13 +850,11 @@ def simulation_apercu():
             previous_measure=previous,
             weather_override=request.args.get("meteo"),
         )
-        payload["date_mesure"] = payload["date_mesure"].isoformat()
         return jsonify(payload)
-    except Error as exc:
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/simulation/generer", methods=["POST"])
@@ -669,9 +864,8 @@ def simulation_generer():
         return auth_error
 
     data = get_payload()
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
         generated = generate_simulation_rows(
             conn=conn,
             installation_id=DEFAULT_INSTALLATION_ID,
@@ -687,18 +881,16 @@ def simulation_generer():
             {
                 "statut": "ok",
                 "points_generes": len(generated),
-                "debut": generated[0]["date_mesure"].isoformat(),
-                "fin": generated[-1]["date_mesure"].isoformat(),
+                "debut": generated[0]["date_mesure"],
+                "fin": generated[-1]["date_mesure"],
                 "meteo": generated[-1]["meteo"],
             }
         )
-    except (Error, ValueError) as exc:
-        if conn:
-            conn.rollback()
+    except (sqlite3.Error, ValueError) as exc:
+        conn.rollback()
         return json_error(f"Echec de la simulation: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/simulation/config", methods=["GET", "POST"])
@@ -707,22 +899,20 @@ def simulation_config():
     if auth_error:
         return auth_error
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
         if request.method == "POST":
             data = get_payload()
-            cur = conn.cursor()
-            cur.execute(
+            conn.execute(
                 """
                 UPDATE configuration_simulation
-                SET mode_source = %s,
-                    meteo = %s,
-                    facteur_nuage = %s,
-                    intervalle_secondes = %s,
-                    charge_batterie_initiale_pct = %s,
-                    auto_seed = %s
-                WHERE installation_id = %s
+                SET mode_source = ?,
+                    meteo = ?,
+                    facteur_nuage = ?,
+                    intervalle_secondes = ?,
+                    charge_batterie_initiale_pct = ?,
+                    auto_seed = ?
+                WHERE installation_id = ?
                 """,
                 (
                     str(data.get("mode_source", "simulation")),
@@ -734,19 +924,16 @@ def simulation_config():
                     DEFAULT_INSTALLATION_ID,
                 ),
             )
-            cur.close()
             journaliser(conn, "simulation", "info", "backend", "Configuration de simulation mise a jour.")
             conn.commit()
 
         context = get_installation_context(conn, DEFAULT_INSTALLATION_ID)
         return jsonify(context or {})
-    except Error as exc:
-        if conn:
-            conn.rollback()
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/get_latest", methods=["GET"])
@@ -755,42 +942,39 @@ def get_latest():
     if auth_error:
         return auth_error
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
         ensure_seed_data(conn)
 
-        cur = conn.cursor(dictionary=True)
-        cur.execute(
-            "SELECT * FROM mesures WHERE installation_id = %s ORDER BY date_mesure DESC LIMIT 1",
+        mesure = conn.execute(
+            "SELECT * FROM mesures WHERE installation_id = ? ORDER BY date_mesure DESC LIMIT 1",
             (DEFAULT_INSTALLATION_ID,),
-        )
-        mesure = cur.fetchone()
+        ).fetchone()
 
-        cur.execute(
-            """
-            SELECT type, message, niveau, date_alerte
-            FROM alertes
-            WHERE installation_id = %s
-              AND date_alerte >= NOW() - INTERVAL 24 HOUR
-            ORDER BY date_alerte DESC
-            LIMIT 10
-            """,
-            (DEFAULT_INSTALLATION_ID,),
-        )
-        alertes = [format_alert_row(row) for row in cur.fetchall()]
+        alert_cutoff = serialize_datetime(now_utc() - timedelta(hours=24))
+        alertes = [
+            format_alert_row(row)
+            for row in conn.execute(
+                """
+                SELECT type, message, niveau, date_alerte
+                FROM alertes
+                WHERE installation_id = ?
+                  AND date_alerte >= ?
+                ORDER BY date_alerte DESC
+                LIMIT 10
+                """,
+                (DEFAULT_INSTALLATION_ID, alert_cutoff),
+            ).fetchall()
+        ]
 
-        cur.execute(
-            "SELECT COUNT(*) AS n FROM capteurs WHERE installation_id = %s AND etat = 'marche'",
+        ok = conn.execute(
+            "SELECT COUNT(*) AS n FROM capteurs WHERE installation_id = ? AND etat = 'marche'",
             (DEFAULT_INSTALLATION_ID,),
-        )
-        ok = cur.fetchone()["n"]
-        cur.execute(
-            "SELECT COUNT(*) AS n FROM capteurs WHERE installation_id = %s AND etat != 'marche'",
+        ).fetchone()["n"]
+        ko = conn.execute(
+            "SELECT COUNT(*) AS n FROM capteurs WHERE installation_id = ? AND etat != 'marche'",
             (DEFAULT_INSTALLATION_ID,),
-        )
-        ko = cur.fetchone()["n"]
-        cur.close()
+        ).fetchone()["n"]
 
         if not mesure:
             return jsonify(
@@ -805,10 +989,13 @@ def get_latest():
                     "rendement": 0,
                     "charge_batterie_pct": 0,
                     "consommation_estimee_w": 0,
+                    "meteo": "partiellement_nuageux",
+                    "source": "simulation",
+                    "statut_systeme": "normal",
                     "alertes": [],
                     "capteurs_ok": ok,
                     "capteurs_ko": ko,
-                    "date_mesure": now_utc().isoformat(),
+                    "date_mesure": serialize_datetime(now_utc()),
                 }
             )
 
@@ -831,14 +1018,13 @@ def get_latest():
                 "alertes": alertes,
                 "capteurs_ok": ok,
                 "capteurs_ko": ko,
-                "date_mesure": str(mesure["date_mesure"]),
+                "date_mesure": mesure["date_mesure"],
             }
         )
-    except Error as exc:
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/get_historique", methods=["GET"])
@@ -849,27 +1035,24 @@ def get_historique():
 
     jours = clamp(safe_int(request.args.get("jours"), 7), 1, 365)
     output_format = request.args.get("format", "json")
-    conn = None
+    cutoff = serialize_datetime(now_utc() - timedelta(days=jours))
 
+    conn = get_db()
     try:
-        conn = get_db()
         ensure_seed_data(conn)
         context = get_installation_context(conn, DEFAULT_INSTALLATION_ID) or {}
         interval_hours = safe_float(context.get("intervalle_secondes"), 300) / 3600.0
 
-        cur = conn.cursor(dictionary=True)
-        cur.execute(
+        mesures = conn.execute(
             """
             SELECT *
             FROM mesures
-            WHERE installation_id = %s
-              AND date_mesure >= NOW() - INTERVAL %s DAY
+            WHERE installation_id = ?
+              AND date_mesure >= ?
             ORDER BY date_mesure ASC
             """,
-            (DEFAULT_INSTALLATION_ID, jours),
-        )
-        mesures = cur.fetchall()
-        cur.close()
+            (DEFAULT_INSTALLATION_ID, cutoff),
+        ).fetchall()
 
         if output_format == "csv":
             output = io.StringIO()
@@ -931,7 +1114,8 @@ def get_historique():
         rendements = []
 
         for row in mesures:
-            labels.append(row["date_mesure"].strftime("%d/%m %H:%M"))
+            moment = parse_datetime(row["date_mesure"]) or now_utc()
+            labels.append(moment.strftime("%d/%m %H:%M"))
             puissance.append(round(row["puissance"], 1))
             tension.append(round(row["tension"], 1))
             consommation.append(round(row["consommation_estimee_w"], 1))
@@ -940,7 +1124,7 @@ def get_historique():
             rendements.append(row["rendement"])
             rows.append(
                 {
-                    "date_mesure": str(row["date_mesure"]),
+                    "date_mesure": row["date_mesure"],
                     "tension": row["tension"],
                     "courant": row["courant"],
                     "puissance": row["puissance"],
@@ -974,11 +1158,10 @@ def get_historique():
                 "rows": rows,
             }
         )
-    except Error as exc:
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/get_capteurs", methods=["GET"])
@@ -987,21 +1170,17 @@ def get_capteurs():
     if auth_error:
         return auth_error
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
-        cur = conn.cursor(dictionary=True)
-        cur.execute(
+        capteurs = conn.execute(
             """
             SELECT id, nom, type, unite, etat, derniere_lecture
             FROM capteurs
-            WHERE installation_id = %s
+            WHERE installation_id = ?
             ORDER BY id
             """,
             (DEFAULT_INSTALLATION_ID,),
-        )
-        capteurs = cur.fetchall()
-        cur.close()
+        ).fetchall()
 
         total = len(capteurs)
         en_marche = sum(1 for row in capteurs if row["etat"] == "marche")
@@ -1019,7 +1198,7 @@ def get_capteurs():
                         "type": row["type"],
                         "unite": row["unite"],
                         "etat": row["etat"],
-                        "derniere_lecture": str(row["derniere_lecture"]) if row["derniere_lecture"] else None,
+                        "derniere_lecture": row["derniere_lecture"],
                     }
                     for row in capteurs
                 ],
@@ -1030,11 +1209,10 @@ def get_capteurs():
                 ],
             }
         )
-    except Error as exc:
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/signup", methods=["POST"])
@@ -1052,34 +1230,26 @@ def signup():
     if len(mot_de_passe) < 6:
         return json_error("Mot de passe trop court (6 caracteres minimum).")
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
-        cur = conn.cursor(dictionary=True)
-        cur.execute("SELECT id FROM utilisateurs WHERE email = %s", (email,))
-        if cur.fetchone():
-            cur.close()
+        if conn.execute("SELECT id FROM utilisateurs WHERE email = ?", (email,)).fetchone():
             return json_error("Cet email est deja utilise.", 409)
 
-        hash_mdp = generate_password_hash(mot_de_passe)
-        cur.execute(
+        conn.execute(
             """
-            INSERT INTO utilisateurs (nom_utilisateur, email, mot_de_passe, role)
-            VALUES (%s, %s, %s, 'user')
+            INSERT INTO utilisateurs (nom_utilisateur, email, mot_de_passe, role, actif, date_creation)
+            VALUES (?, ?, ?, 'user', 1, ?)
             """,
-            (nom, email, hash_mdp),
+            (nom, email, generate_password_hash(mot_de_passe), serialize_datetime(now_utc())),
         )
-        cur.close()
         journaliser(conn, "utilisateur", "info", "signup", f"Nouvel utilisateur: {nom}")
         conn.commit()
         return jsonify({"statut": "ok", "message": "Inscription reussie."})
-    except Error as exc:
-        if conn:
-            conn.rollback()
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/login", methods=["POST"])
@@ -1091,17 +1261,16 @@ def login():
     if not email or not mot_de_passe:
         return json_error("Identifiants manquants.")
 
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
-        cur = conn.cursor(dictionary=True)
-        cur.execute("SELECT * FROM utilisateurs WHERE email = %s AND actif = 1", (email,))
-        user = cur.fetchone()
+        user = conn.execute(
+            "SELECT * FROM utilisateurs WHERE email = ? AND actif = 1",
+            (email,),
+        ).fetchone()
 
         if not user or not check_password_hash(user["mot_de_passe"], mot_de_passe):
             journaliser(conn, "securite", "warning", "login", f"Echec connexion: {email}")
             conn.commit()
-            cur.close()
             return json_error("Email ou mot de passe incorrect.", 401)
 
         session["user_id"] = user["id"]
@@ -1110,7 +1279,6 @@ def login():
         session["user_role"] = user["role"]
         journaliser(conn, "utilisateur", "info", "login", f"Connexion: {user['nom_utilisateur']}")
         conn.commit()
-        cur.close()
         return jsonify(
             {
                 "statut": "ok",
@@ -1119,13 +1287,11 @@ def login():
                 "role": user["role"],
             }
         )
-    except Error as exc:
-        if conn:
-            conn.rollback()
-        return json_error(f"Erreur base de donnees: {exc}", 500)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        return json_error(f"Erreur SQLite: {exc}", 500)
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
 
 @app.route("/api/logout", methods=["POST"])
@@ -1151,5 +1317,9 @@ def me():
     )
 
 
+init_db()
+
+
 if __name__ == "__main__":
+    print(f"SQLite database: {DB_PATH}")
     app.run(host="0.0.0.0", port=5000, debug=True)
