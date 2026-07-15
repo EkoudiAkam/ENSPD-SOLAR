@@ -16,6 +16,7 @@
 .database-card,
 .refresh-badge,
 .date-input,
+.mail-preview__header,
 .footer {
   display: flex;
   align-items: center;
@@ -215,6 +216,60 @@
   align-items: flex-start;
 }
 
+.hero-header--illustrated {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr) auto;
+  align-items: center;
+}
+
+.hero-header__visual {
+  justify-self: center;
+}
+
+.hero-panels {
+  position: relative;
+  width: 240px;
+  height: 138px;
+}
+
+.hero-panels__sun {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffd45e 0%, #f2b705 72%, transparent 73%);
+}
+
+.hero-panels__array {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  transform: skew(-20deg);
+}
+
+.hero-panels__cell {
+  height: 36px;
+  border-radius: 10px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+    linear-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px),
+    linear-gradient(135deg, #0a417b, #16386b);
+  background-size: 16px 16px, 16px 16px, auto;
+  box-shadow: 0 10px 24px rgba(14, 47, 98, 0.18);
+}
+
+.hero-panels__brand {
+  position: absolute;
+  left: 0;
+  top: 18px;
+}
+
 .hero-header h2,
 .page-header h2,
 .login-copy h1 {
@@ -224,7 +279,8 @@
 }
 
 .refresh-badge,
-.date-input {
+.date-input,
+.info-chip {
   padding: 10px 14px;
   border-radius: 14px;
   border: 1px solid #dce3ef;
@@ -252,7 +308,7 @@
 }
 
 .metrics-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   margin-bottom: 18px;
 }
 
@@ -422,6 +478,34 @@
   padding-left: 18px;
 }
 
+.plain-list--tight {
+  display: grid;
+  gap: 10px;
+}
+
+.mail-preview,
+.empty-state {
+  padding: 16px;
+  border-radius: 14px;
+  background: #f8fbff;
+  border: 1px solid #dce3ef;
+}
+
+.mail-preview {
+  margin-top: 16px;
+}
+
+.mail-preview p,
+.empty-state p,
+.sensor-card__detail {
+  color: #61718c;
+}
+
+.mail-preview__header {
+  justify-content: flex-start;
+  margin-bottom: 10px;
+}
+
 .test-chip {
   background: #eef3fb;
   color: #1d365f;
@@ -464,6 +548,10 @@ th {
   display: block;
   color: #667790;
   margin-bottom: 10px;
+}
+
+.sensor-card__detail {
+  margin: 0;
 }
 
 .form-grid {
@@ -563,7 +651,15 @@ th {
   position: relative;
   overflow: hidden;
   padding: 24px;
-  background: linear-gradient(135deg, #032251 0%, #0a417b 50%, #021936 100%);
+  background: url('/solar-panels.jpg') center/cover no-repeat;
+}
+
+.login-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(3, 34, 81, 0.85) 0%, rgba(10, 65, 123, 0.75) 50%, rgba(2, 25, 54, 0.9) 100%);
+  z-index: 0;
 }
 
 .login-grid {
@@ -573,6 +669,7 @@ th {
     linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
   background-size: 60px 60px;
+  z-index: 0;
 }
 
 .login-card {
@@ -659,10 +756,6 @@ th {
 }
 
 @media (max-width: 1180px) {
-  .metrics-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .dashboard-grid,
   .spec-columns,
   .spec-grid,
@@ -695,6 +788,15 @@ th {
 
   .topbar {
     flex-wrap: wrap;
+  }
+
+  .hero-header--illustrated {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-header__visual,
+  .refresh-badge {
+    justify-self: flex-start;
   }
 
   .topbar__nav {

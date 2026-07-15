@@ -19,7 +19,6 @@ import {
   apiGetSimulationConfig,
   apiLogin,
   apiLogout,
-  apiUpdateSimulationConfig,
   mapBackendRole,
   type ApiAlert,
   type ApiCapteurs,
@@ -120,13 +119,6 @@ function App() {
 
   const [simLoading, setSimLoading] = useState(false)
   const [simConfig, setSimConfig] = useState<ApiSimulationConfig | null>(null)
-  const [simDraft, setSimDraft] = useState({
-    meteo: 'partiellement_nuageux',
-    facteurNuage: 0.82,
-    intervalleSecondes: 300,
-    chargeInitialePct: 68,
-    autoSeed: true,
-  })
 
   useEffect(() => {
     let cancelled = false
@@ -365,15 +357,8 @@ function App() {
         if (cancelled) return
 
         setSimConfig(data)
-        setSimDraft({
-          meteo: data.meteo,
-          facteurNuage: data.facteur_nuage,
-          intervalleSecondes: data.intervalle_secondes,
-          chargeInitialePct: data.charge_batterie_initiale_pct,
-          autoSeed: Boolean(data.auto_seed),
-        })
       } catch {
-        if (!cancelled && selectedRole !== 'administrateur') {
+        if (!cancelled) {
           setSimConfig(null)
         }
       } finally {
@@ -400,20 +385,6 @@ function App() {
     apiDownloadHistoriqueCsv(historyDays)
       .then((blob) => downloadBlob(blob, `enspd-panels-solar-historique_${historyDays}j.csv`))
       .catch(() => {})
-  }
-
-  const handleSaveSim = () => {
-    setSimLoading(true)
-    apiUpdateSimulationConfig({
-      meteo: simDraft.meteo,
-      facteur_nuage: simDraft.facteurNuage,
-      intervalle_secondes: simDraft.intervalleSecondes,
-      charge_batterie_initiale_pct: simDraft.chargeInitialePct,
-      auto_seed: simDraft.autoSeed,
-    })
-      .then((data) => setSimConfig(data))
-      .catch(() => {})
-      .finally(() => setSimLoading(false))
   }
 
   const handleSaveProfile = () => {
@@ -471,6 +442,11 @@ function App() {
               realtimeSeries={realtimeSeries}
               alerts={alerts}
               lastUpdated={lastUpdated}
+              fullName={fullName}
+              email={profileEmail}
+              selectedRole={selectedRole}
+              emailAlertsEnabled={emailAlertsEnabled}
+              smsAlertsEnabled={smsAlertsEnabled}
             />
           ) : null}
           {activeView === 'history' ? (
@@ -496,7 +472,6 @@ function App() {
               emailAlertsEnabled={emailAlertsEnabled}
               smsAlertsEnabled={smsAlertsEnabled}
               simConfig={simConfig}
-              simDraft={simDraft}
               loadingSim={simLoading}
               setFullName={setFullName}
               setEmail={setProfileEmail}
@@ -504,10 +479,8 @@ function App() {
               setLanguage={setLanguage}
               setEmailAlertsEnabled={setEmailAlertsEnabled}
               setSmsAlertsEnabled={setSmsAlertsEnabled}
-              setSimDraft={setSimDraft}
               profileMessage={profileMessage}
               onSaveProfile={handleSaveProfile}
-              onSaveSim={handleSaveSim}
             />
           ) : null}
         </main>

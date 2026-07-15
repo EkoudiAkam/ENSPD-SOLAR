@@ -2,14 +2,14 @@ import type { ComponentType, SVGProps } from 'react'
 import {
   AlertTriangle,
   Bell,
-  BookmarkCheck,
   CheckCircle2,
   CircleAlert,
   Download,
+  Gauge,
+  History,
   LogOut,
+  Mail,
   Menu,
-  RefreshCw,
-  SlidersHorizontal,
   UserCircle2,
 } from 'lucide-react'
 import type { AlertLevel, Role, View } from '../types'
@@ -97,20 +97,34 @@ export function Sidebar({ onExport }: { onExport: () => void }) {
 
       <ul className="sidebar__menu">
         <li>
-          <CircleAlert size={16} />
-          <span>Alertes Critiques</span>
+          <a href="#alertes-critiques" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
+            <CircleAlert size={16} />
+            <span>Alertes Critiques</span>
+          </a>
         </li>
         <li>
-          <SlidersHorizontal size={16} />
-          <span>Filtres Actifs</span>
+          <a href="#rendement" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
+            <Gauge size={16} />
+            <span>Rendement</span>
+          </a>
         </li>
         <li>
-          <RefreshCw size={16} />
-          <span>Maintenance</span>
+          <a href="#historique-alertes" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
+            <History size={16} />
+            <span>Historique des alertes</span>
+          </a>
         </li>
         <li>
-          <BookmarkCheck size={16} />
-          <span>Rapports</span>
+          <a href="#utilisateur" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
+            <UserCircle2 size={16} />
+            <span>Utilisateur</span>
+          </a>
+        </li>
+        <li>
+          <a href="#message-mail" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
+            <Mail size={16} />
+            <span>Message par mail</span>
+          </a>
         </li>
       </ul>
 
@@ -118,11 +132,6 @@ export function Sidebar({ onExport }: { onExport: () => void }) {
         <Download size={16} />
         <span>Exporter Donnees</span>
       </button>
-
-      <div className="sidebar__meta">
-        <p>Aide</p>
-        <p>Support</p>
-      </div>
     </aside>
   )
 }

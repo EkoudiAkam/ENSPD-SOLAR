@@ -1,4 +1,4 @@
-import { CalendarDays, Download } from 'lucide-react'
+import { Download } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -54,10 +54,7 @@ export function HistoryPage({
             </button>
           </div>
 
-          <label className="date-input">
-            <CalendarDays size={16} />
-            <input type="date" />
-          </label>
+          <span className="info-chip">Periode pilotee par les boutons ci-dessus</span>
         </div>
       </section>
 

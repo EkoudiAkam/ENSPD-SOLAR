@@ -11,7 +11,7 @@ type SensorsPageProps = {
 export function SensorsPage({ sensors, alerts, loading }: SensorsPageProps) {
   const total = sensors?.total ?? 0
   const enMarche = sensors?.en_marche ?? 0
-  const defectueux = sensors?.defectueux ?? 0
+  const inactifs = sensors?.defectueux ?? 0
 
   return (
     <>
@@ -25,8 +25,8 @@ export function SensorsPage({ sensors, alerts, loading }: SensorsPageProps) {
 
       <section className="sensor-summary">
         <SummaryCard title="Total capteurs" value={total} icon={Radio} />
-        <SummaryCard title="En marche" value={enMarche} icon={Radio} positive />
-        <SummaryCard title="Defectueux" value={defectueux} icon={CircleAlert} danger />
+        <SummaryCard title="Actifs" value={enMarche} icon={Radio} positive />
+        <SummaryCard title="Inactifs" value={inactifs} icon={CircleAlert} danger />
       </section>
 
       <section className="sensors-layout">
@@ -49,38 +49,71 @@ export function SensorsPage({ sensors, alerts, loading }: SensorsPageProps) {
                   <span
                     className={`sensor-badge ${sensor.etat === 'hors_ligne' ? 'sensor-badge--offline' : sensor.etat === 'defectueux' ? 'sensor-badge--fault' : ''}`}
                   >
-                    {sensor.etat === 'marche' ? 'En ligne' : sensor.etat === 'hors_ligne' ? 'Hors ligne' : 'Defectueux'}
+                    {sensor.etat === 'marche' ? 'Actif' : 'Inactif'}
                   </span>
                 </div>
                 <span className="sensor-card__label">
                   {sensor.type} ({sensor.unite})
                 </span>
                 <div className="sensor-card__value">
-                  {sensor.derniere_lecture ? new Date(sensor.derniere_lecture).toLocaleString('fr-FR') : '---'}
+                  {sensor.etat === 'marche'
+                    ? sensor.derniere_lecture
+                      ? new Date(sensor.derniere_lecture).toLocaleString('fr-FR')
+                      : '---'
+                    : 'Inactif'}
                 </div>
+                <p className="sensor-card__detail">
+                  {sensor.etat === 'marche'
+                    ? 'Derniere lecture recue correctement.'
+                    : 'Capteur a verifier: aucun relevé exploitable actuellement.'}
+                </p>
               </div>
             ))}
+            {!loading && (sensors?.capteurs ?? []).length === 0 ? (
+              <div className="empty-state">
+                <strong>Aucun capteur disponible</strong>
+                <p>Les capteurs apparaitront ici des que le backend renverra leur inventaire.</p>
+              </div>
+            ) : null}
           </div>
         </article>
 
         <article className="panel-card">
           <div className="panel-card__header">
             <div>
-              <h3>Journal d&apos;activite</h3>
-              <p>Evenements techniques et anomalies recentes.</p>
+              <h3>Capteurs a Controler</h3>
+              <p>Liste des capteurs actuellement inactifs ou defectueux.</p>
             </div>
           </div>
           <div className="activity-list">
-            {alerts.map((item) => (
-              <div key={`${item.type}-${item.date_alerte}`} className="activity-item">
-                <AlertIcon level={item.niveau} />
+            {(sensors?.a_controler ?? []).map((item) => (
+              <div key={`${item.nom}-${item.etat}`} className="activity-item">
+                <AlertIcon level="error" />
                 <div>
-                  <span>{new Date(item.date_alerte).toLocaleString('fr-FR')}</span>
-                  <strong>{item.type}</strong>
-                  <p>{item.message}</p>
+                  <span>Etat detecte: {item.etat}</span>
+                  <strong>{item.nom}</strong>
+                  <p>Le capteur est signale comme inactif et doit etre controle sur le terrain.</p>
                 </div>
               </div>
             ))}
+            {(sensors?.a_controler ?? []).length === 0
+              ? alerts.map((item) => (
+                  <div key={`${item.type}-${item.date_alerte}`} className="activity-item">
+                    <AlertIcon level={item.niveau} />
+                    <div>
+                      <span>{new Date(item.date_alerte).toLocaleString('fr-FR')}</span>
+                      <strong>{item.type}</strong>
+                      <p>{item.message}</p>
+                    </div>
+                  </div>
+                ))
+              : null}
+            {!loading && (sensors?.a_controler ?? []).length === 0 && alerts.length === 0 ? (
+              <div className="empty-state">
+                <strong>Aucun capteur inactif</strong>
+                <p>Tous les capteurs remontes par le backend sont actuellement operationnels.</p>
+              </div>
+            ) : null}
           </div>
         </article>
       </section>
