@@ -727,6 +727,31 @@ th {
   text-align: center;
 }
 
+.login-card .demo-role-switch {
+  display: flex;
+  background: #f1f4f9;
+  padding: 4px;
+  border-radius: 12px;
+  margin: 20px 0;
+  width: 100%;
+}
+
+.login-card .demo-role-switch button {
+  flex: 1;
+  padding: 10px;
+  border-radius: 8px;
+  color: #61718c;
+  font-weight: 700;
+  background: transparent;
+  transition: all 0.2s ease;
+}
+
+.login-card .demo-role-switch button.is-active {
+  background: #ffffff;
+  color: #0a417b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
 .login-form {
   display: grid;
   gap: 16px;
