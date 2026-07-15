@@ -1,7 +1,8 @@
-import { Bell, Leaf, Mail, UserCircle2, Shield, Trash2, Edit2, Plus } from 'lucide-react'
+import { Bell, Leaf, Mail, UserCircle2, Shield, Trash2, Plus, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ToggleRow } from '../components/ui'
-import { ApiSimulationConfig, ApiUser, apiGetUsers, apiCreateUser, apiUpdateUser, apiDeleteUser } from '../api/enspd'
+import { apiGetUsers, apiCreateUser, apiDeleteUser } from '../api/enspd'
+import type { ApiSimulationConfig, ApiUser } from '../api/enspd'
 import type { Role } from '../types'
 
 type SettingsPageProps = {

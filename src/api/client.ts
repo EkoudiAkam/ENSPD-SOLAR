@@ -19,7 +19,7 @@ export class ApiError extends Error {
 export async function apiFetch<TResponse>(
   path: string,
   options?: {
-    method?: 'GET' | 'POST'
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
     body?: Json
     headers?: Record<string, string>
   },

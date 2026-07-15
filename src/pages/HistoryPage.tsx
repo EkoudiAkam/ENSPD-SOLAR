@@ -41,7 +41,6 @@ export function HistoryPage({
   setHistoryPeriod,
   customStartDate,
   setCustomStartDate,
-  customEndDate,
   setCustomEndDate,
   chartData,
   tableRows,

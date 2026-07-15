@@ -8,7 +8,6 @@ import {
   Siren,
   SunMedium,
   Thermometer,
-  IdCard,
   Zap,
 } from 'lucide-react'
 import {
@@ -30,11 +29,7 @@ type OverviewPageProps = {
   realtimeSeries: MeasurementPoint[]
   alerts: AlertItem[]
   lastUpdated: Date
-  fullName: string
   email: string
-  selectedRole: 'utilisateur' | 'administrateur'
-  emailAlertsEnabled: boolean
-  smsAlertsEnabled: boolean
 }
 
 export function OverviewPage({
@@ -42,11 +37,7 @@ export function OverviewPage({
   realtimeSeries,
   alerts,
   lastUpdated,
-  fullName,
   email,
-  selectedRole,
-  emailAlertsEnabled,
-  smsAlertsEnabled,
 }: OverviewPageProps) {
   const liveChartData = realtimeSeries.map((point) => ({
     time: formatHour(point.timestamp),
@@ -55,9 +46,9 @@ export function OverviewPage({
   }))
 
   const efficiencyLabel = getEfficiencyLabel(latestMeasurement.efficiency)
-  const mailSummary = emailAlertsEnabled
-    ? `Les alertes critiques sont envoyees a ${email || 'l adresse utilisateur enregistree'}.`
-    : 'Les envois par mail sont actuellement desactives.'
+  const mailSummary = email
+    ? `Les alertes critiques sont envoyees a ${email}.`
+    : 'Les envois par mail sont actuellement desactives ou aucune adresse n est configuree.'
 
   return (
     <>

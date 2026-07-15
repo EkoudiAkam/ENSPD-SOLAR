@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import './App.css'
-import { BrandMark, TopBar } from './components/ui'
+import { TopBar } from './components/ui'
 import { navItems } from './data/mockData'
 import { demoCredentials } from './data/demoCredentials'
 import { HistoryPage } from './pages/HistoryPage'
@@ -388,11 +388,7 @@ function App() {
       .catch(() => {})
   }
 
-  const handleExportHistory = () => {
-    apiDownloadHistoriqueCsv(historyDays)
-      .then((blob) => downloadBlob(blob, `enspd-panels-solar-historique_${historyDays}j.csv`))
-      .catch(() => {})
-  }
+
 
   const handleSaveProfile = () => {
     setProfileMessage('Preferences enregistrees localement sur ce navigateur.')
@@ -450,11 +446,7 @@ function App() {
               realtimeSeries={realtimeSeries}
               alerts={alerts}
               lastUpdated={lastUpdated}
-              fullName={fullName}
               email={profileEmail}
-              selectedRole={selectedRole}
-              emailAlertsEnabled={emailAlertsEnabled}
-              smsAlertsEnabled={smsAlertsEnabled}
             />
           ) : null}
           {activeView === 'history' ? (

@@ -5,10 +5,7 @@ import {
   CheckCircle2,
   CircleAlert,
   Download,
-  Gauge,
-  History,
   LogOut,
-  Mail,
   Menu,
   UserCircle2,
 } from 'lucide-react'

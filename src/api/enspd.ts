@@ -175,7 +175,8 @@ export async function apiUpdateSimulationConfig(payload: {
 }) {
   return apiFetch<ApiSimulationConfig>('/api/simulation/config', {
     method: 'POST',
-})
+    body: payload as Record<string, unknown>,
+  })
 }
 
 export type ApiUser = {
