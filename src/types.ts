@@ -1,6 +1,6 @@
 export type Role = 'utilisateur' | 'administrateur'
 export type View = 'overview' | 'history' | 'sensors' | 'settings'
-export type HistoryPeriod = 'today' | '7d' | '30d'
+export type HistoryPeriod = 'today' | '7d' | '30d' | 'custom'
 export type SensorStatus = 'online' | 'offline' | 'fault'
 export type AlertLevel = 'info' | 'warning' | 'error'
 

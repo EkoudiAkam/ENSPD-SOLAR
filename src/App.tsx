@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import './App.css'
-import { TopBar, Sidebar } from './components/ui'
+import { BrandMark, TopBar } from './components/ui'
 import { navItems } from './data/mockData'
 import { demoCredentials } from './data/demoCredentials'
 import { HistoryPage } from './pages/HistoryPage'
@@ -79,7 +79,9 @@ function App() {
   const [authResolved, setAuthResolved] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
   const [activeView, setActiveView] = useState<View>('overview')
-  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('7d')
+  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('today')
+  const [customStartDate, setCustomStartDate] = useState<string>('')
+  const [customEndDate, setCustomEndDate] = useState<string>('')
   const [selectedRole, setSelectedRole] = useState<Role>('administrateur')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
@@ -113,6 +115,7 @@ function App() {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyChartData, setHistoryChartData] = useState<Array<{ label: string; produced: number; consumed: number }>>([])
   const [historyTableRows, setHistoryTableRows] = useState<Array<{ timestamp: string; producedKwh: number; consumedKwh: number; efficiency: number }>>([])
+  const [historyTotals, setHistoryTotals] = useState({ produced: 0, consumed: 0, efficiency: 0 })
 
   const [sensorsLoading, setSensorsLoading] = useState(false)
   const [sensorsData, setSensorsData] = useState<ApiCapteurs | null>(null)
@@ -236,8 +239,6 @@ function App() {
     })
   }, [alertsApi])
 
-  const historyDays = historyPeriod === 'today' ? 1 : historyPeriod === '30d' ? 30 : 7
-
   const handleRoleChange = (role: Role) => {
     const credentials = demoCredentials[role]
     setSelectedRole(role)
@@ -281,17 +282,19 @@ function App() {
     if (activeView !== 'history') return
 
     let cancelled = false
+    const historyDays = historyPeriod === '30d' ? 30 : historyPeriod === '7d' ? 7 : 1
 
     const loadHistory = async () => {
       setHistoryLoading(true)
 
       try {
-        const data = await apiGetHistorique(historyDays)
+        const data = await apiGetHistorique(historyDays, historyPeriod === 'custom' ? customStartDate : undefined, historyPeriod === 'custom' ? customEndDate : undefined)
         if (cancelled) return
 
-        const { chartData, tableRows } = buildHistoryViews(data.rows, historyPeriod)
+        const { chartData, tableRows, totalProducedKwh, totalConsumedKwh, averageEfficiency } = buildHistoryViews(data.rows, historyPeriod)
         setHistoryChartData(chartData)
         setHistoryTableRows(tableRows)
+        setHistoryTotals({ produced: totalProducedKwh, consumed: totalConsumedKwh, efficiency: averageEfficiency })
       } catch {
         if (!cancelled) {
           setHistoryChartData([])
@@ -309,7 +312,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [activeView, authenticated, historyDays, historyPeriod])
+  }, [activeView, authenticated, historyPeriod, customStartDate, customEndDate])
 
   useEffect(() => {
     if (!authenticated) return
@@ -375,9 +378,13 @@ function App() {
     }
   }, [activeView, authenticated, selectedRole])
 
-  const handleExportSidebar = () => {
-    apiDownloadHistoriqueCsv(7)
-      .then((blob) => downloadBlob(blob, 'enspd-panels-solar-historique_7j.csv'))
+  const handleExport = () => {
+    apiDownloadHistoriqueCsv(
+      historyPeriod === '30d' ? 30 : historyPeriod === '7d' ? 7 : 1,
+      historyPeriod === 'custom' ? customStartDate : undefined,
+      historyPeriod === 'custom' ? customEndDate : undefined
+    )
+      .then((blob) => downloadBlob(blob, 'enspd-panels-solar-historique.csv'))
       .catch(() => {})
   }
 
@@ -427,13 +434,14 @@ function App() {
         activeView={activeView}
         selectedRole={selectedRole}
         mobileMenuOpen={mobileMenuOpen}
+        alertCount={alerts.length}
+        onExport={handleExport}
         setActiveView={setActiveView}
         setMobileMenuOpen={setMobileMenuOpen}
         onLogout={handleLogout}
       />
 
-      <div className={`workspace ${activeView === 'overview' ? 'workspace--with-sidebar' : ''}`}>
-        {activeView === 'overview' ? <Sidebar onExport={handleExportSidebar} /> : null}
+      <div className="workspace">
 
         <main className="content">
           {activeView === 'overview' ? (
@@ -453,10 +461,15 @@ function App() {
             <HistoryPage
               historyPeriod={historyPeriod}
               setHistoryPeriod={setHistoryPeriod}
+              customStartDate={customStartDate}
+              setCustomStartDate={setCustomStartDate}
+              customEndDate={customEndDate}
+              setCustomEndDate={setCustomEndDate}
               chartData={historyChartData}
               tableRows={historyTableRows}
+              totals={historyTotals}
               loading={historyLoading}
-              onExportCsv={handleExportHistory}
+              onExportCsv={handleExport}
             />
           ) : null}
           {activeView === 'sensors' ? (
@@ -508,6 +521,11 @@ function buildHistoryViews(rows: ApiHistoriqueRow[], period: HistoryPeriod) {
   const byLabel = new Map<string, { produced: number; consumed: number }>()
   const deltaHoursByTimestamp = new Map<string, number>()
 
+  let totalProducedKwh = 0
+  let totalConsumedKwh = 0
+  let totalEfficiency = 0
+  let efficiencyCount = 0
+
   for (let index = 0; index < sorted.length; index += 1) {
     const row = sorted[index]
     const next = sorted[index + 1]
@@ -521,6 +539,13 @@ function buildHistoryViews(rows: ApiHistoriqueRow[], period: HistoryPeriod) {
 
     const producedKwh = (row.energie_wh ?? 0) / 1000
     const consumedKwh = ((row.consommation_estimee_w ?? 0) * deltaHours) / 1000
+
+    totalProducedKwh += producedKwh
+    totalConsumedKwh += consumedKwh
+    if (row.rendement != null && row.rendement > 0) {
+      totalEfficiency += row.rendement
+      efficiencyCount += 1
+    }
 
     const label =
       period === 'today'
@@ -555,5 +580,7 @@ function buildHistoryViews(rows: ApiHistoriqueRow[], period: HistoryPeriod) {
       }
     })
 
-  return { chartData, tableRows }
+  const averageEfficiency = efficiencyCount > 0 ? totalEfficiency / efficiencyCount : 0
+
+  return { chartData, tableRows, totalProducedKwh, totalConsumedKwh, averageEfficiency }
 }

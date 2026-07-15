@@ -24,6 +24,8 @@ type TopBarProps = {
   setActiveView: (view: View) => void
   setMobileMenuOpen: (value: boolean) => void
   onLogout: () => void
+  alertCount?: number
+  onExport?: () => void
 }
 
 export function TopBar({
@@ -34,6 +36,8 @@ export function TopBar({
   setActiveView,
   setMobileMenuOpen,
   onLogout,
+  alertCount = 0,
+  onExport,
 }: TopBarProps) {
   return (
     <header className="topbar">
@@ -71,10 +75,26 @@ export function TopBar({
       </nav>
 
       <div className="topbar__actions">
+        {onExport && (
+          <button type="button" className="secondary-button" onClick={onExport} style={{ padding: '8px 12px', fontSize: '0.85rem' }}>
+            <Download size={16} />
+            <span>Exporter</span>
+          </button>
+        )}
         <span className={`role-pill ${selectedRole === 'administrateur' ? 'admin' : ''}`}>
           {selectedRole === 'administrateur' ? 'Administrateur' : 'Utilisateur'}
         </span>
-        <Bell size={18} />
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <Bell size={18} />
+          {alertCount > 0 && (
+            <span style={{
+              position: 'absolute', top: -6, right: -6, background: '#d63d31', color: 'white',
+              fontSize: '10px', fontWeight: 'bold', padding: '2px 5px', borderRadius: '10px'
+            }}>
+              {alertCount}
+            </span>
+          )}
+        </div>
         <UserCircle2 size={18} />
         <button type="button" className="icon-button" onClick={onLogout}>
           <LogOut size={18} />
@@ -84,57 +104,7 @@ export function TopBar({
   )
 }
 
-export function Sidebar({ onExport }: { onExport: () => void }) {
-  return (
-    <aside className="sidebar">
-      <div className="sidebar__brand">
-        <BrandMark />
-        <div>
-          <strong>ENSPD Monitoring</strong>
-          <span>Technical Division</span>
-        </div>
-      </div>
 
-      <ul className="sidebar__menu">
-        <li>
-          <a href="#alertes-critiques" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
-            <CircleAlert size={16} />
-            <span>Alertes Critiques</span>
-          </a>
-        </li>
-        <li>
-          <a href="#rendement" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
-            <Gauge size={16} />
-            <span>Rendement</span>
-          </a>
-        </li>
-        <li>
-          <a href="#historique-alertes" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
-            <History size={16} />
-            <span>Historique des alertes</span>
-          </a>
-        </li>
-        <li>
-          <a href="#utilisateur" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
-            <UserCircle2 size={16} />
-            <span>Utilisateur</span>
-          </a>
-        </li>
-        <li>
-          <a href="#message-mail" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'inherit', textDecoration: 'none', width: '100%' }}>
-            <Mail size={16} />
-            <span>Message par mail</span>
-          </a>
-        </li>
-      </ul>
-
-      <button type="button" className="sidebar__export" onClick={onExport}>
-        <Download size={16} />
-        <span>Exporter Donnees</span>
-      </button>
-    </aside>
-  )
-}
 
 export function BrandMark() {
   return (

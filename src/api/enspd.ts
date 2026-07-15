@@ -103,12 +103,18 @@ export type ApiHistorique = {
   rows: ApiHistoriqueRow[]
 }
 
-export async function apiGetHistorique(jours: number) {
-  return apiFetch<ApiHistorique>(`/api/get_historique?jours=${jours}&format=json`)
+export async function apiGetHistorique(jours: number, date_debut?: string, date_fin?: string) {
+  const params = new URLSearchParams({ jours: String(jours), format: 'json' })
+  if (date_debut) params.append('date_debut', date_debut)
+  if (date_fin) params.append('date_fin', date_fin)
+  return apiFetch<ApiHistorique>(`/api/get_historique?${params.toString()}`)
 }
 
-export async function apiDownloadHistoriqueCsv(jours: number) {
-  return apiFetchBlob(`/api/get_historique?jours=${jours}&format=csv`)
+export async function apiDownloadHistoriqueCsv(jours: number, date_debut?: string, date_fin?: string) {
+  const params = new URLSearchParams({ jours: String(jours), format: 'csv' })
+  if (date_debut) params.append('date_debut', date_debut)
+  if (date_fin) params.append('date_fin', date_fin)
+  return apiFetchBlob(`/api/get_historique?${params.toString()}`)
 }
 
 export type ApiCapteur = {
@@ -169,6 +175,38 @@ export async function apiUpdateSimulationConfig(payload: {
 }) {
   return apiFetch<ApiSimulationConfig>('/api/simulation/config', {
     method: 'POST',
+})
+}
+
+export type ApiUser = {
+  id: number
+  nom_utilisateur: string
+  email: string
+  role: string
+  date_creation: string
+}
+
+export async function apiGetUsers() {
+  return apiFetch<ApiUser[]>('/api/utilisateurs')
+}
+
+export async function apiCreateUser(payload: Partial<ApiUser> & { mot_de_passe: string }) {
+  return apiFetch<{ statut: 'ok'; message: string }>('/api/utilisateurs', {
+    method: 'POST',
     body: payload as Record<string, unknown>,
   })
 }
+
+export async function apiUpdateUser(id: number, payload: Partial<ApiUser> & { mot_de_passe?: string }) {
+  return apiFetch<{ statut: 'ok'; message: string }>(`/api/utilisateurs/${id}`, {
+    method: 'PUT',
+    body: payload as Record<string, unknown>,
+  })
+}
+
+export async function apiDeleteUser(id: number) {
+  return apiFetch<{ statut: 'ok'; message: string }>(`/api/utilisateurs/${id}`, {
+    method: 'DELETE',
+  })
+}
+

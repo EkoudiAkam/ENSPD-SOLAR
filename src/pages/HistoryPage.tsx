@@ -1,4 +1,4 @@
-import { Download } from 'lucide-react'
+import { Download, Zap, Activity, Shield } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -9,12 +9,17 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { SummaryCard } from '../components/ui'
 import type { HistoryPeriod } from '../types'
 import { formatDateTime, getEfficiencyLabel } from '../utils/format'
 
 type HistoryPageProps = {
   historyPeriod: HistoryPeriod
   setHistoryPeriod: (period: HistoryPeriod) => void
+  customStartDate?: string
+  setCustomStartDate?: (date: string) => void
+  customEndDate?: string
+  setCustomEndDate?: (date: string) => void
   chartData: Array<{ label: string; produced: number; consumed: number }>
   tableRows: Array<{
     timestamp: string
@@ -22,6 +27,11 @@ type HistoryPageProps = {
     consumedKwh: number
     efficiency: number
   }>
+  totals: {
+    produced: number
+    consumed: number
+    efficiency: number
+  }
   loading: boolean
   onExportCsv: () => void
 }
@@ -29,8 +39,13 @@ type HistoryPageProps = {
 export function HistoryPage({
   historyPeriod,
   setHistoryPeriod,
+  customStartDate,
+  setCustomStartDate,
+  customEndDate,
+  setCustomEndDate,
   chartData,
   tableRows,
+  totals,
   loading,
   onExportCsv,
 }: HistoryPageProps) {
@@ -54,8 +69,53 @@ export function HistoryPage({
             </button>
           </div>
 
-          <span className="info-chip">Periode pilotee par les boutons ci-dessus</span>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <label style={{ fontSize: '0.85rem', color: '#61718c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span>Date :</span>
+              <input 
+                type="date" 
+                value={customStartDate || ''} 
+                onChange={(e) => { 
+                  setCustomStartDate?.(e.target.value)
+                  setCustomEndDate?.(e.target.value)
+                  setHistoryPeriod('custom') 
+                }} 
+                style={{ padding: '6px', borderRadius: '6px', border: '1px solid #dce3ef' }}
+              />
+            </label>
+            <label style={{ fontSize: '0.85rem', color: '#61718c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span>Semaine :</span>
+              <input 
+                type="week"
+                onChange={(e) => {
+                  const val = e.target.value
+                  if (!val) return
+                  // Extract year and week
+                  const [year, weekStr] = val.split('-W')
+                  const w = parseInt(weekStr, 10)
+                  // Simple approximation for week start (Monday) and end (Sunday)
+                  const simple = new Date(parseInt(year, 10), 0, 1 + (w - 1) * 7)
+                  const day = simple.getDay()
+                  const start = new Date(simple)
+                  start.setDate(simple.getDate() - day + (day === 0 ? -6 : 1))
+                  const end = new Date(start)
+                  end.setDate(start.getDate() + 6)
+                  
+                  setCustomStartDate?.(start.toISOString().split('T')[0])
+                  setCustomEndDate?.(end.toISOString().split('T')[0])
+                  setHistoryPeriod('custom')
+                }}
+                style={{ padding: '6px', borderRadius: '6px', border: '1px solid #dce3ef' }}
+              />
+            </label>
+          </div>
         </div>
+      </section>
+
+      <section className="sensor-summary" style={{ marginBottom: '24px' }}>
+        <SummaryCard title="Énergie Produite (kWh)" value={Number(totals.produced.toFixed(2))} icon={Zap} positive />
+        <SummaryCard title="Énergie Consommée (kWh)" value={Number(totals.consumed.toFixed(2))} icon={Activity} />
+        <SummaryCard title="Rendement Moyen (%)" value={Number(totals.efficiency.toFixed(1))} icon={Shield} />
       </section>
 
       <article className="panel-card history-card">

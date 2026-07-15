@@ -1,6 +1,7 @@
-import { Bell, Leaf, Mail, UserCircle2, WifiOff } from 'lucide-react'
+import { Bell, Leaf, Mail, UserCircle2, Shield, Trash2, Edit2, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { ToggleRow } from '../components/ui'
-import type { ApiSimulationConfig } from '../api/enspd'
+import { ApiSimulationConfig, ApiUser, apiGetUsers, apiCreateUser, apiUpdateUser, apiDeleteUser } from '../api/enspd'
 import type { Role } from '../types'
 
 type SettingsPageProps = {
@@ -42,6 +43,51 @@ export function SettingsPage({
   profileMessage,
   onSaveProfile,
 }: SettingsPageProps) {
+  const [users, setUsers] = useState<ApiUser[]>([])
+  const [loadingUsers, setLoadingUsers] = useState(false)
+  const [showAddUser, setShowAddUser] = useState(false)
+  const [newUserName, setNewUserName] = useState('')
+  const [newUserEmail, setNewUserEmail] = useState('')
+  const [newUserRole, setNewUserRole] = useState('user')
+  const [newUserPwd, setNewUserPwd] = useState('')
+
+  const fetchUsers = () => {
+    if (selectedRole !== 'administrateur') return
+    setLoadingUsers(true)
+    apiGetUsers()
+      .then(setUsers)
+      .catch(() => {})
+      .finally(() => setLoadingUsers(false))
+  }
+
+  useEffect(() => {
+    fetchUsers()
+  }, [selectedRole])
+
+  const handleAddUser = async () => {
+    if (!newUserName || !newUserEmail || !newUserPwd) return
+    try {
+      await apiCreateUser({ nom_utilisateur: newUserName, email: newUserEmail, role: newUserRole, mot_de_passe: newUserPwd })
+      setShowAddUser(false)
+      setNewUserName('')
+      setNewUserEmail('')
+      setNewUserPwd('')
+      fetchUsers()
+    } catch (e) {
+      alert("Erreur lors de la création de l'utilisateur")
+    }
+  }
+
+  const handleDeleteUser = async (id: number) => {
+    if (!confirm('Êtes-vous sûr de vouloir supprimer cet utilisateur ?')) return
+    try {
+      await apiDeleteUser(id)
+      fetchUsers()
+    } catch (e) {
+      alert("Erreur lors de la suppression")
+    }
+  }
+
   const emailPreview = email
     ? `Les alertes critiques seront envoyees a ${email}.`
     : "Aucune adresse mail n'est encore enregistree."
@@ -67,16 +113,18 @@ export function SettingsPage({
           <div className="form-grid">
             <label>
               <span>Nom complet</span>
-              <input value={fullName} onChange={(event) => setFullName(event.target.value)} />
+              <input value={fullName} onChange={(event) => setFullName(event.target.value)} disabled={selectedRole !== 'administrateur'} />
             </label>
             <label>
               <span>Email</span>
-              <input value={email} onChange={(event) => setEmail(event.target.value)} />
+              <input value={email} onChange={(event) => setEmail(event.target.value)} disabled={selectedRole !== 'administrateur'} />
             </label>
-            <label>
-              <span>Nouveau mot de passe</span>
-              <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
-            </label>
+            {selectedRole === 'administrateur' && (
+              <label>
+                <span>Nouveau mot de passe</span>
+                <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+              </label>
+            )}
             <label>
               <span>Langue</span>
               <select value={language} onChange={(event) => setLanguage(event.target.value)}>
@@ -85,13 +133,15 @@ export function SettingsPage({
               </select>
             </label>
           </div>
-          <button
-            type="button"
-            className="primary-button primary-button--small"
-            onClick={onSaveProfile}
-          >
-            Enregistrer le profil
-          </button>
+          {selectedRole === 'administrateur' && (
+            <button
+              type="button"
+              className="primary-button primary-button--small"
+              onClick={onSaveProfile}
+            >
+              Enregistrer le profil
+            </button>
+          )}
           {profileMessage ? <p style={{ marginTop: 10, color: '#61718c' }}>{profileMessage}</p> : null}
         </article>
 
@@ -129,21 +179,88 @@ export function SettingsPage({
           </div>
         </article>
 
-        <article className="panel-card panel-card--admin">
-          <div className="panel-card__header">
-            <div>
-              <h3>Partie Utilisateur</h3>
-              <p>Resume du compte actif et des droits associes.</p>
+        {selectedRole === 'administrateur' && (
+          <article className="panel-card panel-card--admin" style={{ gridColumn: '1 / -1' }}>
+            <div className="panel-card__header">
+              <div>
+                <h3>Gestion des Utilisateurs</h3>
+                <p>Ajouter, modifier ou révoquer les accès au système ENSPD.</p>
+              </div>
+              <Shield size={18} />
             </div>
-            <UserCircle2 size={18} />
-          </div>
-          <ul className="plain-list plain-list--tight">
-            <li>Compte courant: {fullName || 'Utilisateur ENSPD'}</li>
-            <li>Role actif: {selectedRole === 'administrateur' ? 'Administrateur' : 'Utilisateur'}</li>
-            <li>Langue d&apos;interface: {language}</li>
-            <li>Canal prioritaire: {emailAlertsEnabled ? 'Email' : smsAlertsEnabled ? 'SMS' : 'Aucun canal actif'}</li>
-          </ul>
-        </article>
+            
+            <div style={{ overflowX: 'auto', marginBottom: '16px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #dce3ef', color: '#61718c' }}>
+                    <th style={{ padding: '12px 8px' }}>Nom</th>
+                    <th style={{ padding: '12px 8px' }}>Email</th>
+                    <th style={{ padding: '12px 8px' }}>Rôle</th>
+                    <th style={{ padding: '12px 8px' }}>Création</th>
+                    <th style={{ padding: '12px 8px', textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loadingUsers ? (
+                    <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center' }}>Chargement...</td></tr>
+                  ) : users.map(u => (
+                    <tr key={u.id} style={{ borderBottom: '1px solid #f0f4f8' }}>
+                      <td style={{ padding: '12px 8px', fontWeight: 500 }}>{u.nom_utilisateur}</td>
+                      <td style={{ padding: '12px 8px' }}>{u.email}</td>
+                      <td style={{ padding: '12px 8px' }}>
+                        <span className={`role-pill ${u.role === 'admin' ? 'admin' : ''}`}>
+                          {u.role === 'admin' ? 'Admin' : 'User'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 8px' }}>{new Date(u.date_creation).toLocaleDateString('fr-FR')}</td>
+                      <td style={{ padding: '12px 8px', textAlign: 'right' }}>
+                        <button type="button" className="icon-button" onClick={() => handleDeleteUser(u.id)} style={{ color: '#d63d31', marginLeft: 'auto' }}>
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {showAddUser ? (
+              <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '12px', display: 'grid', gap: '12px' }}>
+                <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Nouvel Utilisateur</h4>
+                <div className="form-grid">
+                  <label>
+                    <span>Nom complet</span>
+                    <input value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Ex: Jean Dupont" />
+                  </label>
+                  <label>
+                    <span>Email</span>
+                    <input type="email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} placeholder="jean@enspd.cm" />
+                  </label>
+                  <label>
+                    <span>Mot de passe provisoire</span>
+                    <input type="password" value={newUserPwd} onChange={e => setNewUserPwd(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>Rôle</span>
+                    <select value={newUserRole} onChange={e => setNewUserRole(e.target.value)}>
+                      <option value="user">Utilisateur (Exploitant)</option>
+                      <option value="admin">Administrateur</option>
+                    </select>
+                  </label>
+                </div>
+                <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
+                  <button type="button" className="primary-button primary-button--small" onClick={handleAddUser}>Créer le compte</button>
+                  <button type="button" className="secondary-button" onClick={() => setShowAddUser(false)}>Annuler</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="secondary-button" onClick={() => setShowAddUser(true)} style={{ alignSelf: 'flex-start' }}>
+                <Plus size={16} />
+                <span>Ajouter un utilisateur</span>
+              </button>
+            )}
+          </article>
+        )}
 
         <article className="panel-card">
           <div className="panel-card__header">

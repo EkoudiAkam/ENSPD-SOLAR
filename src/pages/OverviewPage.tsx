@@ -8,7 +8,7 @@ import {
   Siren,
   SunMedium,
   Thermometer,
-  UserCircle2,
+  IdCard,
   Zap,
 } from 'lucide-react'
 import {
@@ -150,37 +150,9 @@ export function OverviewPage({
       </section>
 
       <section className="spec-grid">
-        <article id="rendement" className="panel-card spec-card">
-          <div className="panel-card__header">
-            <div>
-              <h3>Rendement du Systeme</h3>
-              <p>Lecture instantanee de l&apos;efficacite et du niveau de production.</p>
-            </div>
-            <Shield size={18} />
-          </div>
-          <ul className="plain-list plain-list--tight">
-            <li>Rendement instantane: {latestMeasurement.efficiency.toFixed(1)} %</li>
-            <li>Niveau de rendement: {efficiencyLabel}</li>
-            <li>Production actuelle: {latestMeasurement.power.toFixed(1)} W</li>
-            <li>Energie estimee du cycle: {latestMeasurement.producedEnergy.toFixed(1)} kWh</li>
-          </ul>
-        </article>
 
-        <article id="utilisateur" className="panel-card spec-card">
-          <div className="panel-card__header">
-            <div>
-              <h3>Utilisateur Connecte</h3>
-              <p>Informations de session et droits en cours.</p>
-            </div>
-            <UserCircle2 size={18} />
-          </div>
-          <ul className="plain-list plain-list--tight">
-            <li>Nom: {fullName}</li>
-            <li>Role: {selectedRole === 'administrateur' ? 'Administrateur' : 'Utilisateur'}</li>
-            <li>Email: {email}</li>
-            <li>Alertes SMS: {smsAlertsEnabled ? 'Activees' : 'Desactivees'}</li>
-          </ul>
-        </article>
+
+
 
         <article id="message-mail" className="panel-card spec-card">
           <div className="panel-card__header">

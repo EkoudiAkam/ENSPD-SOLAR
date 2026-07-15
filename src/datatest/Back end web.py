@@ -16,6 +16,9 @@ import io
 import math
 import random
 import sqlite3
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 
 from flask import Flask, Response, jsonify, request, session
 from flask_cors import CORS
@@ -38,6 +41,12 @@ DB_PATH = Path(__file__).with_name("monitoring_solaire.sqlite3")
 API_KEY = "ENSPD_SOLAR_2026"
 DEFAULT_INSTALLATION_ID = 1
 
+SMTP_SERVER = "smtp.gmail.com"
+SMTP_PORT = 587
+SMTP_USER = ""  # Remplir pour activer l'envoi réel
+SMTP_PASSWORD = ""  # Remplir pour activer l'envoi réel
+SENDER_EMAIL = "monitoring@enspd.cm"
+
 
 def dict_from_row(row):
     return dict(row) if row else None
@@ -47,6 +56,35 @@ def serialize_datetime(value):
     if isinstance(value, datetime):
         return value.isoformat(timespec="seconds")
     return str(value)
+
+
+def envoyer_email_alerte(titre, message, destinataire="admin@enspd.cm"):
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print(f"\n[EMAIL SIMULÉ] À: {destinataire}")
+        print(f"Sujet: {titre}")
+        print(f"Message: {message}\n")
+        return
+
+    try:
+        msg = MIMEMultipart()
+        msg["From"] = SENDER_EMAIL
+        msg["To"] = destinataire
+        msg["Subject"] = titre
+        msg.attach(MIMEText(message, "plain"))
+
+        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
+        server.starttls()
+        server.login(SMTP_USER, SMTP_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        print(f"[EMAIL ENVOYÉ] Alerte expédiée à {destinataire}")
+    except Exception as e:
+        print(f"[ERREUR EMAIL] Impossible d'envoyer l'alerte : {e}")
+
+
+def envoyer_sms_alerte(message, numero="+237600000000"):
+    print(f"\n[SMS SIMULÉ] À: {numero}")
+    print(f"Message: {message}\n")
 
 
 def get_db():
@@ -115,13 +153,19 @@ def require_admin():
 
 
 def journaliser(conn, type_, severite, source, message):
-    conn.execute(
-        """
-        INSERT INTO journal_activite (date_evenement, type, severite, source, message)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (serialize_datetime(now_utc()), type_, severite, source, message),
-    )
+    try:
+        conn.execute(
+            """
+            INSERT INTO journal_activite (date_evenement, type, severite, source, message)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (serialize_datetime(now_utc()), type_, severite, source, message),
+        )
+        if type_ == "alerte" and severite in ("critique", "erreur", "warning"):
+            envoyer_email_alerte(f"[{severite.upper()}] Alerte {source}", message)
+            envoyer_sms_alerte(f"Alerte {source}: {message}")
+    except sqlite3.Error as e:
+        print(f"Erreur lors de la journalisation : {e}")
 
 
 def init_db():
@@ -1035,7 +1079,19 @@ def get_historique():
 
     jours = clamp(safe_int(request.args.get("jours"), 7), 1, 365)
     output_format = request.args.get("format", "json")
-    cutoff = serialize_datetime(now_utc() - timedelta(days=jours))
+    
+    date_debut = request.args.get("date_debut")
+    date_fin = request.args.get("date_fin")
+    
+    if date_debut and date_fin:
+        cutoff_start = date_debut
+        cutoff_end = date_fin + "T23:59:59" if "T" not in date_fin else date_fin
+    elif date_debut:
+        cutoff_start = date_debut
+        cutoff_end = serialize_datetime(now_utc() + timedelta(days=1))
+    else:
+        cutoff_start = serialize_datetime(now_utc() - timedelta(days=jours))
+        cutoff_end = serialize_datetime(now_utc() + timedelta(days=1))
 
     conn = get_db()
     try:
@@ -1049,9 +1105,10 @@ def get_historique():
             FROM mesures
             WHERE installation_id = ?
               AND date_mesure >= ?
+              AND date_mesure <= ?
             ORDER BY date_mesure ASC
             """,
-            (DEFAULT_INSTALLATION_ID, cutoff),
+            (DEFAULT_INSTALLATION_ID, cutoff_start, cutoff_end),
         ).fetchall()
 
         if output_format == "csv":
@@ -1316,7 +1373,83 @@ def me():
         }
     )
 
+@app.route("/api/utilisateurs", methods=["GET", "POST"])
+def manage_utilisateurs():
+    auth_error = require_admin()
+    if auth_error:
+        return auth_error
 
+    conn = get_db()
+    try:
+        if request.method == "GET":
+            users = conn.execute("SELECT id, nom_utilisateur, email, role, date_creation FROM utilisateurs WHERE actif = 1").fetchall()
+            return jsonify([dict_from_row(u) for u in users])
+        
+        if request.method == "POST":
+            data = get_payload()
+            nom = data.get("nom_utilisateur", "").strip()
+            email = data.get("email", "").strip()
+            role = data.get("role", "user").strip()
+            pwd = data.get("mot_de_passe", "").strip()
+            
+            if not nom or not email or not pwd:
+                return json_error("Tous les champs sont requis")
+                
+            try:
+                conn.execute(
+                    "INSERT INTO utilisateurs (nom_utilisateur, email, mot_de_passe, role, date_creation) VALUES (?, ?, ?, ?, ?)",
+                    (nom, email, generate_password_hash(pwd), role, serialize_datetime(now_utc()))
+                )
+                conn.commit()
+                envoyer_email_alerte(
+                    "Bienvenue sur ENSPD Monitoring", 
+                    f"Bonjour {nom},\n\nVotre compte a été créé avec le rôle '{role}'.\nVotre mot de passe est : {pwd}\n\nCordialement,\nL'équipe technique.",
+                    email
+                )
+                return jsonify({"statut": "ok", "message": "Utilisateur créé"})
+            except sqlite3.IntegrityError:
+                return json_error("Cet email est déjà utilisé", 409)
+    finally:
+        conn.close()
+
+@app.route("/api/utilisateurs/<int:user_id>", methods=["PUT", "DELETE"])
+def manage_utilisateur_id(user_id):
+    auth_error = require_admin()
+    if auth_error:
+        return auth_error
+
+    conn = get_db()
+    try:
+        if request.method == "DELETE":
+            if user_id == session.get("user_id"):
+                return json_error("Vous ne pouvez pas vous supprimer vous-même")
+            conn.execute("DELETE FROM utilisateurs WHERE id = ?", (user_id,))
+            conn.commit()
+            return jsonify({"statut": "ok", "message": "Utilisateur supprimé"})
+            
+        if request.method == "PUT":
+            data = get_payload()
+            nom = data.get("nom_utilisateur", "").strip()
+            email = data.get("email", "").strip()
+            role = data.get("role", "").strip()
+            pwd = data.get("mot_de_passe", "").strip()
+            
+            if nom:
+                conn.execute("UPDATE utilisateurs SET nom_utilisateur = ? WHERE id = ?", (nom, user_id))
+            if email:
+                try:
+                    conn.execute("UPDATE utilisateurs SET email = ? WHERE id = ?", (email, user_id))
+                except sqlite3.IntegrityError:
+                    return json_error("Cet email est déjà utilisé", 409)
+            if role:
+                conn.execute("UPDATE utilisateurs SET role = ? WHERE id = ?", (role, user_id))
+            if pwd:
+                conn.execute("UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ?", (generate_password_hash(pwd), user_id))
+                
+            conn.commit()
+            return jsonify({"statut": "ok", "message": "Utilisateur mis à jour"})
+    finally:
+        conn.close()
 init_db()
 
 
