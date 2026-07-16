@@ -1,5 +1,4 @@
-import { CircleAlert, Radio } from 'lucide-react'
-import { AlertIcon, SummaryCard } from '../components/ui'
+import { AlertIcon } from '../components/ui'
 import type { ApiAlert, ApiCapteurs } from '../api/enspd'
 
 type SensorsPageProps = {
@@ -9,9 +8,6 @@ type SensorsPageProps = {
 }
 
 export function SensorsPage({ sensors, alerts, loading }: SensorsPageProps) {
-  const total = sensors?.total ?? 0
-  const enMarche = sensors?.en_marche ?? 0
-  const inactifs = sensors?.defectueux ?? 0
 
   return (
     <>
@@ -21,12 +17,6 @@ export function SensorsPage({ sensors, alerts, loading }: SensorsPageProps) {
           <p>Etat en temps reel des sondes d&apos;irradiance, thermiques et electriques.</p>
         </div>
         {loading ? <span>Chargement...</span> : null}
-      </section>
-
-      <section className="sensor-summary">
-        <SummaryCard title="Total capteurs" value={total} icon={Radio} />
-        <SummaryCard title="Actifs" value={enMarche} icon={Radio} positive />
-        <SummaryCard title="Inactifs" value={inactifs} icon={CircleAlert} danger />
       </section>
 
       <section className="sensors-layout">

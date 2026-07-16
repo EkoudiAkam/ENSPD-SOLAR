@@ -17,6 +17,7 @@ import math
 import random
 import sqlite3
 import smtplib
+import os
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -41,11 +42,20 @@ DB_PATH = Path(__file__).with_name("monitoring_solaire.sqlite3")
 API_KEY = "ENSPD_SOLAR_2026"
 DEFAULT_INSTALLATION_ID = 1
 
-SMTP_SERVER = "smtp.gmail.com"
-SMTP_PORT = 587
-SMTP_USER = ""  # Remplir pour activer l'envoi réel
-SMTP_PASSWORD = ""  # Remplir pour activer l'envoi réel
-SENDER_EMAIL = "monitoring@enspd.cm"
+# Chargement du fichier .env s'il existe
+env_path = Path(__file__).with_name(".env")
+if env_path.exists():
+    with open(env_path) as f:
+        for line in f:
+            if line.strip() and not line.startswith("#"):
+                key, value = line.strip().split("=", 1)
+                os.environ[key] = value.strip(' "\'')
+
+SMTP_SERVER = os.environ.get("SMTP_SERVER", "smtp.gmail.com")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", 587))
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "monitoring@enspd.cm")
 
 
 def dict_from_row(row):
@@ -58,28 +68,34 @@ def serialize_datetime(value):
     return str(value)
 
 
-def envoyer_email_alerte(titre, message, destinataire="admin@enspd.cm"):
-    if not SMTP_USER or not SMTP_PASSWORD:
-        print(f"\n[EMAIL SIMULÉ] À: {destinataire}")
-        print(f"Sujet: {titre}")
-        print(f"Message: {message}\n")
-        return
+def envoyer_email_alerte(titre, message, destinataires=None):
+    if destinataires is None:
+        destinataires = ["admin@enspd.cm"]
+    if isinstance(destinataires, str):
+        destinataires = [destinataires]
 
-    try:
-        msg = MIMEMultipart()
-        msg["From"] = SENDER_EMAIL
-        msg["To"] = destinataire
-        msg["Subject"] = titre
-        msg.attach(MIMEText(message, "plain"))
+    for destinataire in destinataires:
+        if not SMTP_USER or not SMTP_PASSWORD:
+            print(f"\n[EMAIL SIMULÉ] À: {destinataire}")
+            print(f"Sujet: {titre}")
+            print(f"Message: {message}\n")
+            continue
 
-        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
-        server.starttls()
-        server.login(SMTP_USER, SMTP_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"[EMAIL ENVOYÉ] Alerte expédiée à {destinataire}")
-    except Exception as e:
-        print(f"[ERREUR EMAIL] Impossible d'envoyer l'alerte : {e}")
+        try:
+            msg = MIMEMultipart()
+            msg["From"] = SENDER_EMAIL
+            msg["To"] = destinataire
+            msg["Subject"] = titre
+            msg.attach(MIMEText(message, "plain"))
+
+            server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(msg)
+            server.quit()
+            print(f"[EMAIL ENVOYÉ] Alerte expédiée à {destinataire}")
+        except Exception as e:
+            print(f"[ERREUR EMAIL] Impossible d'envoyer l'alerte à {destinataire} : {e}")
 
 
 def envoyer_sms_alerte(message, numero="+237600000000"):
@@ -162,7 +178,10 @@ def journaliser(conn, type_, severite, source, message):
             (serialize_datetime(now_utc()), type_, severite, source, message),
         )
         if type_ == "alerte" and severite in ("critique", "erreur", "warning"):
-            envoyer_email_alerte(f"[{severite.upper()}] Alerte {source}", message)
+            admins = conn.execute("SELECT email FROM utilisateurs WHERE role='admin' AND actif=1").fetchall()
+            admin_emails = [row["email"] for row in admins]
+            if admin_emails:
+                envoyer_email_alerte(f"[{severite.upper()}] Alerte {source}", message, admin_emails)
             envoyer_sms_alerte(f"Alerte {source}: {message}")
     except sqlite3.Error as e:
         print(f"Erreur lors de la journalisation : {e}")
@@ -320,7 +339,7 @@ def init_db():
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (DEFAULT_INSTALLATION_ID, "simulation", "partiellement_nuageux", 0.82, 300, 68, 20, 98, 1, 1),
+                (DEFAULT_INSTALLATION_ID, "iot", "partiellement_nuageux", 0.82, 300, 68, 20, 98, 0, 1),
             )
 
         if not conn.execute(
