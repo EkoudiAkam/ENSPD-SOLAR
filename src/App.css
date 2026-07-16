@@ -373,10 +373,14 @@
   color: #23714f;
 }
 
-.status-chip--modere,
-.sensor-badge--fault {
+.status-chip--modere {
   background: #fff4db;
   color: #a66b00;
+}
+
+.sensor-badge--fault {
+  background: #fde8e7;
+  color: #d63d31;
 }
 
 .status-chip--deficit,
@@ -500,7 +504,7 @@ th {
 }
 
 .sensor-card--fault {
-  border-left-color: #f2b705;
+  border-left-color: #d63d31;
 }
 
 .sensor-card__label {

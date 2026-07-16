@@ -4,7 +4,6 @@ import {
   Gauge,
   Mail,
   RefreshCw,
-  Shield,
   Siren,
   SunMedium,
   Thermometer,
@@ -22,7 +21,7 @@ import {
 } from 'recharts'
 import { AlertIcon, BrandMark, MetricCard } from '../components/ui'
 import type { AlertItem, MeasurementPoint } from '../types'
-import { formatHour, getEfficiencyLabel, getMetricStatus } from '../utils/format'
+import { formatHour, getMetricStatus } from '../utils/format'
 
 type OverviewPageProps = {
   latestMeasurement: MeasurementPoint
@@ -45,7 +44,6 @@ export function OverviewPage({
     irradiance: point.irradiance,
   }))
 
-  const efficiencyLabel = getEfficiencyLabel(latestMeasurement.efficiency)
   const mailSummary = email
     ? `Les alertes critiques sont envoyees a ${email}.`
     : 'Les envois par mail sont actuellement desactives ou aucune adresse n est configuree.'
@@ -83,7 +81,6 @@ export function OverviewPage({
         <MetricCard title="Tension (V)" value={latestMeasurement.voltage} status={getMetricStatus('Tension', latestMeasurement.voltage)} icon={Zap} />
         <MetricCard title="Courant (A)" value={latestMeasurement.current} status={getMetricStatus('Courant', latestMeasurement.current)} icon={Gauge} />
         <MetricCard title="Puissance (W)" value={latestMeasurement.power} status={getMetricStatus('Puissance', latestMeasurement.power)} icon={Activity} />
-        <MetricCard title="Rendement (%)" value={latestMeasurement.efficiency} status={efficiencyLabel} icon={Shield} />
         <MetricCard title="Temperature (°C)" value={latestMeasurement.temperature} status={getMetricStatus('Temperature', latestMeasurement.temperature)} icon={Thermometer} />
         <MetricCard title="Ensoleillement (W/m²)" value={latestMeasurement.irradiance} status="Irradie" icon={SunMedium} />
         <MetricCard title="Humidite (%)" value={latestMeasurement.humidity} status={getMetricStatus('Humidite', latestMeasurement.humidity)} icon={Droplets} />

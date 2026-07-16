@@ -114,7 +114,7 @@ export function HistoryPage({
       <section className="sensor-summary" style={{ marginBottom: '24px' }}>
         <SummaryCard title="Énergie Produite (kWh)" value={Number(totals.produced.toFixed(2))} icon={Zap} positive />
         <SummaryCard title="Énergie Consommée (kWh)" value={Number(totals.consumed.toFixed(2))} icon={Activity} />
-        <SummaryCard title="Rendement Moyen (%)" value={Number(totals.efficiency.toFixed(1))} icon={Shield} />
+        <SummaryCard title="Rendement (%)" value={Number(totals.efficiency.toFixed(1))} icon={Shield} />
       </section>
 
       <article className="panel-card history-card">

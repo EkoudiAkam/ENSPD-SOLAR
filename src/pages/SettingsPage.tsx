@@ -1,8 +1,8 @@
-import { Bell, Leaf, Mail, UserCircle2, Shield, Trash2, Plus, WifiOff } from 'lucide-react'
+import { Bell, Mail, UserCircle2, Shield, Trash2, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ToggleRow } from '../components/ui'
 import { apiGetUsers, apiCreateUser, apiDeleteUser } from '../api/enspd'
-import type { ApiSimulationConfig, ApiUser } from '../api/enspd'
+import type { ApiUser } from '../api/enspd'
 import type { Role } from '../types'
 
 type SettingsPageProps = {
@@ -13,8 +13,6 @@ type SettingsPageProps = {
   language: string
   emailAlertsEnabled: boolean
   smsAlertsEnabled: boolean
-  simConfig: ApiSimulationConfig | null
-  loadingSim: boolean
   setFullName: (value: string) => void
   setEmail: (value: string) => void
   setNewPassword: (value: string) => void
@@ -33,8 +31,6 @@ export function SettingsPage({
   language,
   emailAlertsEnabled,
   smsAlertsEnabled,
-  simConfig,
-  loadingSim,
   setFullName,
   setEmail,
   setNewPassword,
@@ -262,41 +258,6 @@ export function SettingsPage({
             )}
           </article>
         )}
-
-        <article className="panel-card">
-          <div className="panel-card__header">
-            <div>
-              <h3>Plateforme Technique</h3>
-              <p>Informations de supervision disponibles sans meteo ni auto-seed.</p>
-            </div>
-            <Leaf size={18} />
-          </div>
-          {selectedRole === 'administrateur' ? (
-            simConfig ? (
-              <ul className="plain-list plain-list--tight">
-                <li>Nom de l&apos;installation: {simConfig.nom}</li>
-                <li>Mode source: {simConfig.mode_source}</li>
-                <li>Intervalle de collecte: {simConfig.intervalle_secondes} s</li>
-                <li>Nombre de panneaux: {simConfig.nombre_panneaux}</li>
-                <li>Rendement nominal: {simConfig.rendement_nominal_pct} %</li>
-                <li>Tension batterie nominale: {simConfig.tension_batterie_nominale} V</li>
-                {simConfig.derniere_generation ? (
-                  <li>Derniere mise a jour backend: {new Date(simConfig.derniere_generation).toLocaleString('fr-FR')}</li>
-                ) : null}
-              </ul>
-            ) : (
-              <div className="restricted-box">
-                <WifiOff size={18} />
-                <p>{loadingSim ? 'Chargement des informations techniques...' : 'Aucune information technique disponible pour le moment.'}</p>
-              </div>
-            )
-          ) : (
-            <div className="restricted-box">
-              <WifiOff size={18} />
-              <p>Les informations techniques detaillees sont reservees au role administrateur.</p>
-            </div>
-          )}
-        </article>
       </section>
     </>
   )

@@ -16,14 +16,12 @@ import {
   apiGetHistorique,
   apiGetLatest,
   apiGetMe,
-  apiGetSimulationConfig,
   apiLogin,
   apiLogout,
   mapBackendRole,
   type ApiAlert,
   type ApiCapteurs,
   type ApiHistoriqueRow,
-  type ApiSimulationConfig,
 } from './api/enspd'
 import { downloadBlob } from './utils/download'
 import { formatHour } from './utils/format'
@@ -119,9 +117,6 @@ function App() {
 
   const [sensorsLoading, setSensorsLoading] = useState(false)
   const [sensorsData, setSensorsData] = useState<ApiCapteurs | null>(null)
-
-  const [simLoading, setSimLoading] = useState(false)
-  const [simConfig, setSimConfig] = useState<ApiSimulationConfig | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -346,38 +341,6 @@ function App() {
     }
   }, [activeView, authenticated, selectedRole])
 
-  useEffect(() => {
-    if (!authenticated) return
-    if (activeView !== 'settings') return
-
-    let cancelled = false
-
-    const loadSimulationConfig = async () => {
-      setSimLoading(true)
-
-      try {
-        const data = await apiGetSimulationConfig()
-        if (cancelled) return
-
-        setSimConfig(data)
-      } catch {
-        if (!cancelled) {
-          setSimConfig(null)
-        }
-      } finally {
-        if (!cancelled) {
-          setSimLoading(false)
-        }
-      }
-    }
-
-    void loadSimulationConfig()
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeView, authenticated, selectedRole])
-
   const handleExport = () => {
     apiDownloadHistoriqueCsv(
       historyPeriod === '30d' ? 30 : historyPeriod === '7d' ? 7 : 1,
@@ -387,8 +350,6 @@ function App() {
       .then((blob) => downloadBlob(blob, 'enspd-panels-solar-historique.csv'))
       .catch(() => {})
   }
-
-
 
   const handleSaveProfile = () => {
     setProfileMessage('Preferences enregistrees localement sur ce navigateur.')
@@ -476,8 +437,6 @@ function App() {
               language={language}
               emailAlertsEnabled={emailAlertsEnabled}
               smsAlertsEnabled={smsAlertsEnabled}
-              simConfig={simConfig}
-              loadingSim={simLoading}
               setFullName={setFullName}
               setEmail={setProfileEmail}
               setNewPassword={setNewPassword}

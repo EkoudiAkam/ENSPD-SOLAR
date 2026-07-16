@@ -333,12 +333,12 @@ def init_db():
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 [
-                    (DEFAULT_INSTALLATION_ID, "Capteur de courant ACS712", "courant", "A", "marche"),
-                    (DEFAULT_INSTALLATION_ID, "Capteur de tension DC", "tension", "V", "marche"),
-                    (DEFAULT_INSTALLATION_ID, "Sonde temperature panneau", "temperature", "C", "marche"),
-                    (DEFAULT_INSTALLATION_ID, "Sonde humidite DHT11", "humidite", "%", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur de tension des panneaux (DC)", "tension", "V", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur de courant", "courant", "A", "marche"),
                     (DEFAULT_INSTALLATION_ID, "Capteur d'ensoleillement", "irradiance", "W/m2", "marche"),
-                    (DEFAULT_INSTALLATION_ID, "BMS batterie", "batterie", "V / %", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur de température et d'humidité (DHT11)", "temp/hum", "°C / %", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur de tension batterie", "batterie", "V", "marche"),
+                    (DEFAULT_INSTALLATION_ID, "Capteur PZem", "energie", "W", "marche"),
                 ],
             )
 
