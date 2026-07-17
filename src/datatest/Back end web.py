@@ -516,11 +516,7 @@ def update_sensor_timestamps(conn, installation_id, date_mesure):
     conn.execute(
         """
         UPDATE capteurs
-        SET derniere_lecture = ?,
-            etat = CASE
-                WHEN etat = 'defectueux' THEN 'defectueux'
-                ELSE 'marche'
-            END
+        SET derniere_lecture = ?
         WHERE installation_id = ?
         """,
         (date_mesure, installation_id),
@@ -861,6 +857,24 @@ def inserer_mesure():
         payload["statut_systeme"] = derive_status(payload)
 
         insert_measure(conn, DEFAULT_INSTALLATION_ID, payload, source="iot", register_alerts=True)
+
+        # Mise à jour spécifique de l'état des capteurs selon le JSON de l'ESP32
+        mapping_capteurs = {
+            "etat_tension_panneau": "Capteur de tension des panneaux (DC)",
+            "etat_courant": "Capteur de courant",
+            "etat_ldr": "Capteur d'ensoleillement",
+            "etat_dht": "Capteur de température et d'humidité (DHT11)",
+            "etat_tension_batterie": "Capteur de tension batterie",
+            "etat_pzem": "Capteur PZem"
+        }
+        for champ_esp, nom_db in mapping_capteurs.items():
+            etat_esp = str(data.get(champ_esp, "")).strip().lower()
+            if etat_esp:
+                etat_db = "marche" if "en ligne" in etat_esp else "defectueux"
+                conn.execute(
+                    "UPDATE capteurs SET etat = ? WHERE nom = ? AND installation_id = ?",
+                    (etat_db, nom_db, DEFAULT_INSTALLATION_ID)
+                )
 
         custom_alert = str(data.get("alerte", "")).strip()
         if custom_alert:

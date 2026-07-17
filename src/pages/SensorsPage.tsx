@@ -41,7 +41,7 @@ export function SensorsPage({ sensors, alerts, loading }: SensorsPageProps) {
                   >
                     {sensor.etat === 'marche' ? 'Actif' : 'Inactif'}
                   </span>
-                </div>
+                </div>aas
                 <span className="sensor-card__label">
                   {sensor.type} ({sensor.unite})
                 </span>
